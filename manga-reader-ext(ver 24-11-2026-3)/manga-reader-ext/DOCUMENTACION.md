@@ -1109,7 +1109,7 @@ No hizo falta rearmar ni volver a instalar: la tabla de arriba vale para `72ffc1
 - **`clic-aviso.ps1`:** un aviso que está pero sin lugar en la pantalla cuenta como que no apareció, y lo dice ("NO APARECIÓ EN PANTALLA: … pasa con la pantalla apagada o con No molestar"). `avisos.js` lo pasa tal cual.
 - **`avisos.js`:** antes de esperar el aviso siguiente, espera a que el anterior se haya ido de la pantalla (`sinAvisoEnPantalla`; en la corrida buena tardó 1,8 y 1,6 s). El anterior tiene los mismos botones, y si el que aprieta arranca antes lo encuentra a él.
 
-Con estos dos cambios, la prueba de avisos se corrió solo contra el instalado (10:43, 4 de 4). **`npm run avisos` contra el programa de desarrollo no se volvió a correr:** queda abierto ("No probado", más abajo).
+Con estos dos cambios, la prueba de avisos se corrió solo contra el instalado (10:43, 4 de 4). **`npm run avisos` contra el programa de desarrollo no se volvió a correr:** queda abierto ("No probado", más abajo). (Se corrió el 05-12-2026, con la 0.11.3: 4 de 4, en "Programa 0.11.3", abajo.)
 
 **A mano, con el programa instalado** (los avisos tienen sus propios pasos en "Programa 0.10.4", más arriba; estos son los de la galería):
 
@@ -1125,6 +1125,42 @@ Con estos dos cambios, la prueba de avisos se corrió solo contra el instalado (
    - `"%LOCALAPPDATA%\Programs\Manga Reader\Manga Reader.exe" --prueba --avisos --pruebas=<repositorio>\programa\tests` (los botones del aviso: muestra avisos en la pantalla y abre y cierra una ventana del Explorador; la pantalla tiene que estar prendida y sin "No molestar").
    - `EJECUTABLE="…\Manga Reader.exe" node tests/galeria-grande.js` y `EJECUTABLE="…\Manga Reader.exe" node tests/galeria-larga.js` (la galería grande, 2 min, y la corrida de 300 páginas, 24 min).
 9. **Para dejar la máquina como estaba:** `"%LOCALAPPDATA%\Programs\Manga Reader\Uninstall Manga Reader.exe" /currentuser /S` y, en `programa/`, `powershell -ExecutionPolicy Bypass -File tests/limpiar-avisos.ps1 -Ejecutable "%LOCALAPPDATA%\Programs\Manga Reader\Manga Reader.exe"`. Los datos (`%APPDATA%\manga-reader-programa`) no se borran.
+
+### Programa 0.11.3: el instalador, sobre lo commiteado, dos veces (05-12-2026)
+
+Lo de la 0.11.3 (la galería se guarda al suspenderse la máquina y al apagarse Windows) está en la [sección 16.13](#1613-la-0113-la-galería-se-guarda-al-suspenderse-la-máquina-y-al-apagarse-windows-05-12-2026). Acá, la instalación. Esta vez todo se corrió después del commit: el código quedó en `69f9658` a las 08:38, y la copia de trabajo no tenía cambios. Horas de Argentina, Windows 11 (10.0.26200).
+
+**Primera vuelta, desde el repositorio:**
+
+| Hora | Qué | Resultado |
+|---|---|---|
+| 09:05:27 a 09:06:50 | Antes de instalar, `npm run avisos:limpio` contra el programa de desarrollo (lo que la 0.11.2 había dejado abierto) | **4 de 4**. La limpieza del principio borró lo que había dejado un `npm start` del 26-11 (`Electron.lnk` en el menú Inicio y una clave CLSID); el primer aviso salió en pantalla y se apretó al primer intento. Después, `npm run avisos:limpiar` y `-Mirar`: "estado limpio" |
+| 09:07:25 | `npm run instalador`, desde `69f9658` sin cambios | `dist/Manga-Reader-Instalador-0.11.3.exe`, 116 MB, en 46 s. Después, la copia de trabajo seguía sin cambios |
+| 09:08:11 a 09:08:18 | Instalación en silencio (`/S`), para el usuario actual, sin nada del programa instalado antes (ni carpeta ni clave de desinstalación) | En `%LOCALAPPDATA%\Programs\Manga Reader\`, "Manga Reader 0.11.3", con `Manga Reader.lnk` en el menú Inicio y en el escritorio |
+| 09:08:18 | `"Manga Reader.exe" --humo` | "HUMO OK · interfaz: object · 57 botones · armador: function" |
+| 09:08:19 a 09:13:20 | La sección de la galería, sola: `node tests/seccion.js --ejecutable="…\Manga Reader.exe"` | **53 de 53**, en 5 min 1 s |
+| 09:13:20 a 09:14:23 | La suspensión: `EJECUTABLE="…\Manga Reader.exe" node tests/suspender.js` | **7 de 7** |
+| 09:14:23 a 09:14:36 | La galería con 33.000 títulos: `EJECUTABLE=… node tests/galeria-grande.js` | **14 de 14**. "Mostrar 600 más" con 6.000 a la vista: 41 ms. Cerrar enseguida después de marcar otras diez: salió a los 162 ms, con las veinte |
+| 09:15:06 a 09:16:27 | Los botones del aviso, apretados de verdad (`--prueba --avisos --pruebas=…`) | **4 de 4**, el primero al primer intento |
+| 09:16:33 a 09:40:14 | La corrida de 300 páginas: `EJECUTABLE=… node tests/galeria-larga.js` | **7 de 7.** Completa, 3.600 títulos sin repetir ni perder, cada página pedida una vez, 23 min 31 s (12,8 páginas por minuto). La ventana, de 28,5 a 51,8 MB (1,82 veces); contra la misma galería recién abierta, 0,95 veces el proceso y 1,07 el JavaScript |
+| 09:40:33 a 09:40:46 | Desinstalar (`/currentuser /S`) y `tests/limpiar-avisos.ps1 -Ejecutable "<el instalado>|<el de desarrollo>"` | Se fueron la carpeta, la clave de desinstalación y los dos accesos directos (la clave y los accesos directos, unos segundos después de la carpeta: el desinstalador sigue un rato). La limpieza borró la clave CLSID de los botones y el ajuste de avisos del programa. `-Mirar`: "estado limpio". Los datos del programa no se tocaron |
+
+**Lo instalado es lo commiteado** (09:16:44, con el mismo método que en la 0.11.2: `@electron/asar` y el SHA-256 de cada archivo contra `git cat-file blob 69f9658:programa/<archivo>`): de los 13 archivos de `src/`, 12 son iguales byte a byte, entre ellos `src/galeria.js` (28.545 bytes) y `src/main.js` (85.059), y `src/pagina/explorar.js` difiere solo en los finales de línea; contra la copia de trabajo, 13 de 13, y `git diff 69f9658 -- programa/src` está vacío. `package.json`, igual en lo que lleva (versión 0.11.3). `generado/`, 6 de 6 iguales a lo que generó el instalador al armarse (09:07:26).
+
+**Segunda vuelta, desde un clon nuevo de GitHub** (sacado a las 09:41, después de subir `69f9658`; las dependencias, con `npm ci`, y Electron con su `install.js`; el instalador, armado en el clon):
+
+| Hora | Qué | Resultado |
+|---|---|---|
+| 10:22:48 | `npm run instalador`, en el clon sin cambios | 116 MB, en 35 s |
+| 10:23:23 a 10:23:32 | Instalación en silencio (`/S`), sin nada instalado antes | "Manga Reader 0.11.3" |
+| 10:23:32 | `--humo` | "HUMO OK · interfaz: object · 57 botones · armador: function" |
+| 10:23:32 a 10:28:33 | `node tests/seccion.js --ejecutable=…` | **53 de 53**, en 5 min 1 s |
+| 10:28:33 a 10:29:36 | `EJECUTABLE=… node tests/suspender.js` | **7 de 7** |
+| 10:29:36 a 10:29:49 | `EJECUTABLE=… node tests/galeria-grande.js` | **14 de 14**. "Mostrar 600 más" con 6.000 a la vista: 39 ms. Cerrar enseguida después de marcar: salió a los 194 ms, con las veinte |
+| 10:30:05 a 10:31:25 | Los botones del aviso, apretados de verdad | **4 de 4** (la pantalla, prendida de verdad a las 10:25: ver 16.13) |
+| 10:32:21 a 10:32:34 | Desinstalar y limpiar (el instalado, el de desarrollo del repositorio y el del clon) | Carpeta, clave de desinstalación y accesos directos: ninguno. `-Mirar`: "estado limpio". Los datos del programa, intactos |
+
+**El paquete del clon contra el de la primera vuelta** (10:31:40, archivo por archivo): con los finales de línea normalizados, los 20 son iguales; byte a byte, 2. La diferencia son los CRLF: el clon sacó todo de git con CRLF (`core.autocrlf=true`: 8.094 en el paquete), y en la copia de trabajo del repositorio casi todos los archivos tienen LF (1.330), porque los escribieron las herramientas de edición y git no los volvió a sacar. Las dos formas pasaron las mismas pruebas.
 
 ### Lote largo (`node tests/lote_largo.js`)
 
@@ -1174,18 +1210,19 @@ El 22-11-2026, con la 2.8.4 y con ventana (pestañas en segundo plano como en el
   - **Un 429 o un 503 que mande un sitio por su cuenta.** Sigue abierto al 25-11-2026: ver el final de "Programa 0.10.4". El proxy inyecta, no observa.
   - **Los 5 s que se retiene el primer aviso** salen de lo medido en esta máquina (con 2 s alcanzó, 4 de 4). Windows no dice cuándo terminó de tomar un acceso directo nuevo: en otra máquina puede tardar más, y ahí ese primer aviso quedaría en el centro de notificaciones (Win + N). Pasa una sola vez, en el primer arranque con `npm start`; el programa instalado no lo necesita.
   - **El primer aviso con el programa abierto a mano.** Se probó con `npm run avisos` y con la misma prueba sobre el instalado (el mismo arranque y el mismo `prepararAvisos`), que encolan solos; con una cola lanzada a mano desde la ventana no se miró.
-  - **Instalar con el asistente.** La instalación fue en silencio (`/S`), para el usuario actual y en la carpeta de siempre; elegir otra carpeta o instalar para todos los usuarios no se probó. El instalador sigue sin firma. Con la 0.11.2 (26-11-2026) tampoco: también se instaló en silencio.
+  - **Instalar con el asistente.** La instalación fue en silencio (`/S`), para el usuario actual y en la carpeta de siempre; elegir otra carpeta o instalar para todos los usuarios no se probó. El instalador sigue sin firma. Con la 0.11.2 (26-11-2026) tampoco: también se instaló en silencio. Ni con la 0.11.3 (05-12-2026).
   - **Cortar un intento mientras busca las páginas** (el recorrido de la página, antes de bajar): es el mismo mecanismo que mientras la página abre (el pedido a la ventana falla cuando se cierra), pero no tiene una comprobación propia. Y Cancelar y Reintentar se prueban llamando a su manejador, no con un clic en la ventana.
   - **`MR_PROXY` con el programa ya abierto, entre uno instalado y uno abierto con `npm start`:** la prueba usa dos del mismo.
 
-- **De la galería del programa (0.11.0 a 0.11.2):** lo que cada versión dejó y cómo se cerró está en 16.10, 16.11 y 16.12. Al 26-11-2026:
+- **De la galería del programa (0.11.0 a 0.11.3):** lo que cada versión dejó y cómo se cerró está en 16.10, 16.11, 16.12 y 16.13. Al 05-12-2026:
   - ~~La galería con decenas de miles de títulos en pantalla, una corrida real con el tope de fábrica, "Seguir desde donde quedó" y "Buscar lo nuevo" contra un sitio real~~: la 0.11.1 (16.11).
   - ~~La sección de la galería contra el paquete daba 41 de 42 sin decir cuál fallaba; el instalador no se había instalado; "Mostrar 600 más" redibujaba todo; al tocar una tapa quedaba la serie escrita a mano; un 429 o un 503 lejos del principio del listado y con el proxy; un recorrido de más de 66 páginas~~: la 0.11.2 (16.12).
   - **Un 429 o un 503 que mande un sitio por su cuenta** en medio de un listado. Los de las pruebas los pone el proxy o el sitio de prueba.
   - **Una corrida de horas de verdad contra un sitio real.** La de 300 páginas de la 0.11.2 es un recorte, con un catálogo servido en esta máquina; contra un sitio real, lo más largo son 66 páginas.
-  - **Una marca hecha en el último segundo y medio antes de que el programa muera sin cerrarse** (administrador de tareas, corte de luz) se pierde: las marcas se escriben juntas (16.12, punto 1). Cerrándolo, no.
-  - **Los avisos de Windows con la pantalla apagada** no salen en pantalla (van al centro de notificaciones): es de Windows, y la prueba de avisos ahora lo dice en vez de fallar raro.
-  - **`npm run avisos` contra el programa de desarrollo** no se volvió a correr después de cambiar `avisos.js` y `clic-aviso.ps1` en la 0.11.2: solo se corrió contra el instalado (10:43, 4 de 4).
+  - **Una marca hecha en el último segundo y medio antes de que el programa muera sin cerrarse** (administrador de tareas, corte de luz con la máquina prendida) se pierde: las marcas se escriben juntas (16.12, punto 1). Cerrándolo, no; y desde la 0.11.3, tampoco si la máquina se suspende o Windows se apaga (16.13).
+  - **La suspensión y el apagado de Windows de verdad.** La 0.11.3 se probó haciéndole llegar al programa los eventos (`suspend`, `session-end`) desde su proceso principal; la máquina no se suspendió ni se apagó (16.13).
+  - **Los avisos de Windows con la pantalla apagada** no salen en pantalla (van al centro de notificaciones): es de Windows, y la prueba de avisos ahora lo dice en vez de fallar raro. Desde la 0.11.3, `tests/prender-pantalla.ps1` la prende de verdad antes de la prueba (16.13).
+  - ~~`npm run avisos` contra el programa de desarrollo no se volvió a correr después de cambiar `avisos.js` y `clic-aviso.ps1` en la 0.11.2~~: se corrió el 05-12-2026, con la 0.11.3, desde cero: 4 de 4 ("Programa 0.11.3").
 
 #### A mano: los botones de la notificación del lote
 
@@ -1390,7 +1427,7 @@ Qué es cada página lo dice la exploración de siempre (`queEs`): un capítulo,
 - **Entre una página y la siguiente va la pausa de la cola** (1,5 s), y el freno es el mismo de la cola (sección 4.19): si el sitio pidió esperar, la galería espera antes de pedirle nada, y si una página del listado contesta 429 o 503, el sitio queda frenado para la galería y para las descargas.
 - **Se para** cuando no hay más páginas, cuando dos páginas seguidas no traen ningún título nuevo (un listado que da vueltas), al llegar al tope, al cancelar, o si una página pide esperar o no abre.
 - **Mientras recorre se ve el avance:** "Recorriendo el listado: 12 páginas, 284 títulos", y las tarjetas que se van sumando. **Cancelar** corta en el acto (cierra la página que estaba abierta) y deja lo juntado.
-- **Se va guardando:** cada 5 páginas y al cerrar el programa. Si se cierra en el medio, al abrirlo la galería está con lo juntado, como incompleta, y se sigue desde esa página.
+- **Se va guardando:** cada 5 páginas y al cerrar el programa. Si se cierra en el medio, al abrirlo la galería está con lo juntado, como incompleta, y se sigue desde esa página. Desde la 0.11.3, también cuando la máquina se suspende (se escribe como va, sin darla por cerrada: si la máquina vuelve, el recorrido sigue) y cuando Windows se apaga o cierra la sesión (16.13).
 
 ### 16.3 Las tapas
 
@@ -1418,7 +1455,7 @@ La galería se guarda por sitio (su origen: `https://sitio.com`), con su fecha, 
 
 - **Tocar una tapa** abre ese título con la exploración de siempre. Un botón vuelve a la galería.
 - **El título que tocás manda** (desde la 0.11.2): su nombre se pone siempre en "Serie". Si había otro escrito a mano, no se pierde: queda en un chip debajo del campo ("escrito: One Piece"), y un clic lo vuelve a poner. Hasta la 0.11.1 lo escrito a mano no se pisaba, y los capítulos del título tocado se guardaban con ese nombre. Entrando a un título desde una lista de la exploración por nivel no cambió nada: ahí lo escrito a mano sigue sin pisarse.
-- **Marcar series** (la casilla de cada tapa, o "Marcar las que se ven" con los filtros puestos). Las marcas quedan guardadas: desde la 0.11.2 se escriben juntas, un segundo y medio después de la última, y antes si hace falta (al cerrar el programa, al empezar un recorrido, al pasar a otro sitio).
+- **Marcar series** (la casilla de cada tapa, o "Marcar las que se ven" con los filtros puestos). Las marcas quedan guardadas: desde la 0.11.2 se escriben juntas, un segundo y medio después de la última, y antes si hace falta (al cerrar el programa, al empezar un recorrido, al pasar a otro sitio; desde la 0.11.3, también al suspenderse la máquina y al apagarse Windows).
 - **Buscar lo nuevo** abre la página de cada serie marcada, de a una, con la pausa y el freno de siempre, y dice qué capítulos hay que no tenés (los posteriores al último que tenés, como en "Siguiendo").
 - **Encolar lo nuevo** pone en la cola lo de todas las marcadas, cada una con su serie. Baja la cola de siempre, con su freno.
 
@@ -1458,7 +1495,7 @@ La galería se guarda por sitio (su origen: `https://sitio.com`), con su fecha, 
 
 ### 16.10 Cómo se probó
 
-**En `npm run prueba`** (306 comprobaciones en total desde la 0.11.2, en 12 min 20 s; la 0.11.1 tenía 292 en 10 min 42 s; la 0.11.0, 291 en 10 min 47 s, y la 0.10.4, 234). Lo que sumó la 0.11.2 está en 16.12: acá abajo, lo de la 0.11.0 y la 0.11.1.
+**En `npm run prueba`** (310 comprobaciones en total desde la 0.11.3, en 12 min 27 s; la 0.11.2 tenía 306 en 12 min 20 s; la 0.11.1, 292 en 10 min 42 s; la 0.11.0, 291 en 10 min 47 s, y la 0.10.4, 234). Lo que sumó la 0.11.2 está en 16.12, y lo de la 0.11.3 en 16.13: acá abajo, lo de la 0.11.0 y la 0.11.1.
 
 - **En Node, con un sitio de mentira** (`node tests/galeria.js`, 20 desde la 0.11.2; la 0.11.1 sumó que marcar devuelva solo las direcciones que cambió): la dirección de un título, subir por la dirección, qué es cada página, el tipo y el idioma; cómo se suman a los títulos de la exploración las otras tarjetas de la grilla; que la galería se guarde en el disco y se vuelva a leer (en las pruebas el programa no escribe nada); que un refresco cortado por el tope no marque desaparecidas y, al seguirlo hasta el final, sí; que un título que vuelve deje de estarlo; y un recorrido largo interrumpido (el programa que se cierra de golpe y el que sale ordenado).
 - **Contra el sitio de prueba** (`iniciar({ galeria: true })`, un sitio por caso; 42 hasta la 0.11.1 y 52 desde la 0.11.2), por la interfaz y por el programa:
@@ -1660,3 +1697,62 @@ Todas en verde.
 - **Instalar con el asistente** (en otra carpeta, para todos los usuarios) no se probó: la 0.11.2 se instaló en silencio, como la 0.10.4. Está anotado en la sección 11, "No probado", "De la 0.10.4 (el programa)".
 
 **Lo instalado es lo commiteado:** el paquete de las 10:27, sobre el que se corrió todo lo del punto 4, es igual a `72ffc15` (comparado archivo por archivo a las 15:52 y a las 16:05; el método y el resultado, en la sección 11, "Programa 0.11.2").
+
+### 16.13 La 0.11.3: la galería se guarda al suspenderse la máquina y al apagarse Windows (05-12-2026)
+
+Lo que la 0.11.2 dejó como opcional (guardar al suspenderse la máquina) y lo que quedaba abierto de los avisos. Horas de Argentina, Windows 11 (10.0.26200), Electron 45.4.1. Sin dependencias nuevas. `npm run prueba` quedó en **310 comprobaciones** (eran 306: las 4 nuevas de `tests/galeria.js`).
+
+**Qué pasaba.** Lo de la galería que todavía no estaba en el disco (las marcas del último segundo y medio, y lo leído en un recorrido desde la última escritura, que es cada 5 páginas) se escribía al salir, con `before-quit`. Dos casos no pasaban por ahí:
+
+- **La máquina se suspende y no vuelve** (se queda sin batería): el programa muere sin cerrarse. Medido con la 0.11.2 (el paquete que había quedado en `dist/win-unpacked`, con `node tests/suspender.js`, a las 08:36): un recorrido suspendido en la página 3 que muere ahí no deja nada en el disco, y al abrir el programa "Ver todo el sitio" empieza de cero y vuelve a pedir las páginas 1 a 3.
+- **Windows se apaga, se reinicia o cierra la sesión** con el programa abierto: en Windows eso no avisa con `before-quit` (lo dice la documentación de Electron). Con la 0.11.2, una marca hecha justo antes no se escribía.
+
+**Ahora** (`src/galeria.js`, `src/main.js`):
+
+- **Al suspenderse** (`powerMonitor`, evento `suspend`), `alSuspender` escribe ya lo que esperaba, y nada más: las marcas, y un recorrido en curso tal como va ("recorriendo", con la página por la que sigue). Si la máquina vuelve, el recorrido sigue como si nada. Si no vuelve, al abrir el programa `leer()` lo deja como incompleta ("el programa se cerró en medio del recorrido") y "Seguir desde donde quedó" sigue desde esa página. Sin nada esperando, no escribe: con un catálogo grande, `galerias.json` pesa 10,8 MB.
+- **No es `alSalir`,** que era lo propuesto: esa función marca como incompleta un recorrido en curso, y al despertar la galería diría "el programa se cerró en medio del recorrido" mientras sigue recorriendo.
+- **Al apagarse Windows** (evento `session-end` de la ventana) se llama a `alSalir`, lo mismo que al salir: ahí el programa sí se cierra.
+
+**Comprobación:**
+
+- **En Node** (`node tests/galeria.js`, 4 nuevas; quedan 24): marcar dos y suspenderse, 1 escritura en ese momento y ninguna después; sin nada esperando, ninguna. Un recorrido retenido en la página 8: al suspenderse, 1 escritura con "recorriendo", 7 páginas, 14 títulos y la 8 como siguiente, y el recorrido sigue en curso; si la máquina no vuelve, al abrir queda incompleta con esas 7 páginas y se puede seguir; si vuelve, termina completa, con las 9 páginas pedidas una sola vez.
+- **Que las de Node ven el arreglo:** con un `alSuspender` que no hace nada fallan 3; con uno que hace lo mismo que `alSalir`, 1 (la del recorrido: queda "incompleta" en el disco mientras sigue).
+- **Con el programa de verdad** (`node tests/suspender.js`, nueva, 7; no es parte de `npm run prueba`, tarda un minuto; con `EJECUTABLE=` se corre contra el instalado). Abre el programa sin mostrar la ventana, con una carpeta de datos aparte, y le hace llegar los eventos desde su proceso principal, por el inspector de Node. Recorre un catálogo de 12 páginas y se suspende en la 3, cuando todavía no hay nada en el disco: queda escrito "recorriendo", con 3 páginas y 18 títulos. Después mata el proceso, como una máquina que se quedó sin batería: al abrirlo de nuevo la galería está, incompleta, con esas 3 páginas, y "Seguir desde donde quedó" pide de la 4 a la 12 y termina con los 72 títulos en su orden. Marcar dos y suspenderse: 1 escritura en ese momento y ninguna en los 2,5 s siguientes; suspenderse otra vez sin nada esperando: ninguna. Marcar otra y apagar Windows (`session-end`): 1 escritura, con las tres. **Contra el paquete de la 0.11.2, 4 fallas** (las tres escrituras y la galería al abrir de nuevo).
+- **Lo que no cubre:** la máquina no se suspendió de verdad ni se apagó Windows: los eventos se le hicieron llegar al programa. Que Windows los mande a tiempo depende de Electron y de Windows. Y si el programa muere sin suspenderse ni cerrarse (desde el administrador de tareas, o un corte de luz con la máquina prendida), se sigue perdiendo lo mismo que en la 0.11.2: las marcas del último segundo y medio y lo leído desde la última escritura del recorrido.
+
+**`npm run avisos` contra el programa de desarrollo,** que la 0.11.2 había dejado abierto: se corrió desde cero (`npm run avisos:limpio`) a las 09:05, **4 de 4**; el primer aviso salió en pantalla y se apretó al primer intento. Al terminar, `npm run avisos:limpiar` dejó Windows en "estado limpio".
+
+**La pantalla, otra vez.** En la segunda vuelta (abajo), la prueba de avisos contra el programa de desarrollo del clon falló tres veces seguidas, de 10:07 a 10:20: 2 de 4, 0 de 4 y 0 de 4, siempre con "NO APARECIÓ EN PANTALLA: el aviso existe … pero sin lugar en la pantalla". No era el programa: la máquina llevaba 55 minutos sin que nadie la tocara (la última entrada, a las 09:16; `GetLastInputInfo`), y con corriente la pantalla se apaga a los 30. La sesión no estaba bloqueada y Windows decía que aceptaba avisos (`SHQueryUserNotificationState`: 5). Lo que se probó, en orden:
+
+- **Reubicar el puntero un píxel y devolverlo** (`Cursor.Position`, lo que dice la 0.11.2): la pantalla se prendió y salieron los dos primeros avisos, pero se volvió a apagar antes del tercero (2 de 4). Reubicar el puntero no cuenta como uso: la inactividad seguía en 55 minutos.
+- **Pedirle a Windows la pantalla prendida** (`SetThreadExecutionState` con `ES_DISPLAY_REQUIRED`, lo que hace un reproductor de video), solo y después junto con el puntero: 0 de 4 las dos veces. No prende una pantalla que ya estaba apagada.
+- **Una entrada de verdad:** el mouse se mueve un píxel y vuelve con `SendInput`. La inactividad volvió a 0 s, y la corrida siguiente (10:21) dio **4 de 4**. Quedó como `programa/tests/prender-pantalla.ps1`, para correr antes de la prueba de avisos (dice cuánto hacía que la máquina estaba sin usarse, o "NO SE PUDO" si Windows no aceptó el movimiento).
+
+**De paso, el `.gitignore`:** los archivos locales de las herramientas del editor salieron del `.gitignore` del proyecto. Los cubre el archivo de ignorados global de la máquina (`core.excludesFile`), comprobado con `git check-ignore -v`, también en subcarpetas.
+
+**Las suites, dos veces.** La primera vuelta, en el repositorio, con el código ya commiteado (`69f9658`) y la copia de trabajo sin cambios antes y después. La segunda, en un clon nuevo de GitHub, sacado después de subir `69f9658`, con las dependencias instaladas de cero (`npm ci`) y su propio instalador.
+
+| Suite | Comprobaciones | Primera vuelta (repositorio) | Segunda vuelta (clon de GitHub) |
+|---|---|---|---|
+| Extensión en Node: `bash tests/correr.sh` | 601 | 08:38, 8 s | 09:41, 9 s |
+| Programa: `npm run prueba` | 310 | 08:39 a 08:51, 12 min 27 s | 09:42 a 09:54, 12 min 23 s |
+| Extensión en el navegador, las 14 secciones de siempre: `SOLO=shadow node tests/e2e.js` | 174 | 08:52, 4 min 36 s | 09:54, 4 min 35 s |
+| `e2e_211.js`, de a una tanda: `iframes,cola,insignia` · `ritmo,espera` · `orden,…,menores` · `fondos` · `imagenes` | 28 · 18 · 52 · 14 · 12 | 08:56 a 09:03, 6 min 36 s | 09:59 a 10:05, 6 min 33 s |
+| `node tests/suspender.js` | 7 | 09:03, 1 min 3 s | 10:06, 1 min 3 s |
+| `node tests/galeria-grande.js` (33.000 títulos) | 14 | 09:04 ("Mostrar 600 más" con 6.000: 44 ms) | 10:07 (50 ms) |
+| `npm run avisos:limpio` (los botones del aviso, desde cero) | 4 | 09:05, 1 min 23 s | 10:21, 1 min 22 s (antes, las tres corridas que fallaron por la pantalla: arriba) |
+| `node tests/galeria-larga.js` (300 páginas) | 7 | Sobre el instalado, 09:16 a 09:40 (sección 11) | Programa de desarrollo del clon, 10:32 a 10:56: completa, 3.600 títulos, 23 min 29 s, la ventana de 28,5 a 52,7 MB (1,85 veces) |
+| Sobre el instalado: humo, `seccion.js`, `suspender.js`, galería grande, avisos | 53 · 7 · 14 · 4 | 09:08 a 09:16 (sección 11) | 10:23 a 10:31 (sección 11) |
+
+Todas en verde, salvo las tres corridas de avisos de la segunda vuelta con la pantalla apagada, que se repitieron con la pantalla prendida y dieron 4 de 4.
+
+**Lo que estaba abierto:**
+
+- ~~`npm run avisos` contra el programa de desarrollo~~ (4 de 4, arriba).
+- ~~Guardar al suspenderse la máquina~~ (lo opcional de la 0.11.2).
+
+**Lo que sigue abierto:**
+
+- **La suspensión y el apagado de Windows de verdad:** ver "Lo que no cubre", arriba.
+- **Un 429 o un 503 que mande un sitio por su cuenta,** y **una corrida de horas de verdad contra un sitio real** (como en 16.12).
+- **Instalar con el asistente** (en otra carpeta, para todos los usuarios): la 0.11.3 también se instaló en silencio. Está en la sección 11, "No probado", "De la 0.10.4 (el programa)".

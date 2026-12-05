@@ -5,7 +5,7 @@ Dos herramientas para guardar capítulos de manga y cómics como **PDF**, **CBZ*
 | | Qué es | Versión | Dónde está |
 |---|---|---|---|
 | 🧩 **La extensión** | Se usa desde Chrome, sobre la página que tenés abierta | 2.11.4 | `manga-reader-ext(ver 24-11-2026-3)/manga-reader-ext` |
-| 🖥 **El programa** | Aplicación de escritorio: pegás una dirección y explorás lo que hay | 0.11.2 | `programa/` |
+| 🖥 **El programa** | Aplicación de escritorio: pegás una dirección y explorás lo que hay | 0.11.3 | `programa/` |
 
 Funcionan por separado y comparten el mismo código para detectar páginas, armar nombres y generar los archivos. Son de uso personal, están en español y todo corre en tu máquina, sin servidor.
 
@@ -194,7 +194,7 @@ Aplicación de escritorio para Windows, hecha con Electron y JavaScript plano. H
 | 🔎 **Explorar por niveles** | De una página saca sus listas de links: títulos, capítulos numerados y en orden, y páginas. Tocar un título lo abre y muestra sus capítulos; solo los capítulos se tildan para bajar. Los géneros y filtros van en una pestaña aparte |
 | 🗃 **Encontrar el catálogo** | Si pegás la portada de un sitio y tiene un link a su listado completo ("Directorio", "Biblioteca"), entra solo, y en cualquier página lo deja a la vista como botón. Una portada llena de tapas no la confunde con un capítulo |
 | 🖼 **Tapas** | Si la página muestra la tapa de cada título, la lista se ve como un mosaico de tapas. Un botón vuelve a la lista de renglones |
-| 🌐 **Ver todo el sitio** | La galería del sitio: todos los títulos de su listado, cada uno con su tapa, juntados recorriendo las páginas del listado (con tope, Cancelar y "Seguir desde donde quedó"). Con buscador y filtros: lo que ya tengo, lo que me falta, con y sin tapa, desaparecidas, tipo e idioma. Queda guardada por sitio y se refresca cuando lo pedís. Desde ahí se abren los títulos, se marcan series y se baja lo nuevo de todas juntas |
+| 🌐 **Ver todo el sitio** | La galería del sitio: todos los títulos de su listado, cada uno con su tapa, juntados recorriendo las páginas del listado (con tope, Cancelar y "Seguir desde donde quedó"). Con buscador y filtros: lo que ya tengo, lo que me falta, con y sin tapa, desaparecidas, tipo e idioma. Queda guardada por sitio (también si la máquina se suspende o Windows se apaga en el medio) y se refresca cuando lo pedís. Desde ahí se abren los títulos, se marcan series y se baja lo nuevo de todas juntas |
 | 🔎 **Buscar en el sitio** | Si la página tiene buscador, queda un cuadro en el programa: escribís un nombre y muestra lo que trae el buscador del propio sitio |
 | 🧩 **Listas incompletas o escondidas** | Abre la pestaña "Capítulos", toca "Ver más" y baja los paneles con barra propia. Si la página muestra solo el primer capítulo y el último, "Completar" suma los del medio por número |
 | 📑 **Listados largos** | Baja hasta el final para ver lo que la página carga de a poco. "Traer más páginas" suma las 10 siguientes y "Traer todas" sigue hasta el final |
@@ -266,6 +266,18 @@ Lo que todavía le falta y cómo está armado: [programa/README.md](programa/REA
 # Actualizaciones
 
 Lo más nuevo arriba. El historial completo de la extensión está en la sección 15 de [DOCUMENTACION.md](DOCUMENTACION.md).
+
+### 05-12-2026 · Programa 0.11.3
+
+La galería ya no pierde nada si la máquina se suspende o Windows se apaga con el programa abierto.
+
+- **Al suspenderse la máquina,** lo de la galería que esperaba se escribe en ese momento: las marcas de series, y un recorrido en curso tal como va. Si la máquina vuelve, el recorrido sigue como si nada. Si no vuelve (se quedó sin batería), al abrir el programa la galería está con lo juntado y "Seguir desde donde quedó" sigue desde esa página. Antes, un recorrido suspendido en la página 3 que moría ahí no dejaba nada, y había que empezar de cero.
+- **Al apagarse, reiniciarse o cerrarse la sesión de Windows,** se guarda lo mismo que al cerrar el programa (Windows no le avisa al programa como cuando lo cerrás vos).
+- **`node tests/suspender.js`** (nueva): el programa de verdad, con los eventos de Windows hechos llegar desde adentro: 7 de 7, y contra la 0.11.2, 4 fallas. Y 4 casos nuevos en `tests/galeria.js`.
+- **Los botones del aviso contra el programa de desarrollo,** que habían quedado sin correr en la 0.11.2: 4 de 4.
+- **Probado dos veces, sobre lo commiteado:** primero en el repositorio, después en un clon nuevo de GitHub con su propio instalador. Cada vez, todas las suites de la extensión (601 en Node y 298 en el navegador) y del programa (310), las pruebas sueltas de la galería, y el programa instalado en limpio y desinstalado. Todo en verde. En la segunda vuelta, la prueba de avisos falló tres veces porque la pantalla estaba apagada (nadie usaba la máquina desde hacía casi una hora); con la pantalla prendida, 4 de 4.
+- **`tests/prender-pantalla.ps1`** (nuevo): prende la pantalla antes de la prueba de avisos con un movimiento de mouse de verdad. Mover el puntero, como se hacía, no alcanza si la máquina lleva rato sin usarse: se prende y se vuelve a apagar.
+- **Sigue abierto:** la suspensión y el apagado de verdad (los eventos se le hicieron llegar al programa); un 429 o un 503 que mande un sitio por su cuenta; una corrida de horas contra un sitio real; e instalar con el asistente.
 
 ### 26-11-2026 · Programa 0.11.2
 
