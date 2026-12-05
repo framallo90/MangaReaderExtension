@@ -215,6 +215,49 @@ async function probarGaleria(eq) {
       pasos.push(`al salir: ${escrituras.length} (en el disco: ${enElDisco(A.S)} y ${enElDisco(B.S)})`);
       eq('  al pasar a otro sitio (abrir su galería, o marcar en él) se escribe lo que esperaba del anterior', pasos.join(' · '),
         'marcar en uno: 0 · volver a abrir su galería: 0 · abrir la del otro sitio: 1 (en el disco: Bea) · marcar en el otro: 1 · marcar de nuevo en el primero: 2 (en el disco: Eva) · al salir: 3 (en el disco: Bea,Cora y Eva)');
+
+      // (0.11.3) Al suspenderse la máquina: se escribe ya lo que esperaba, sin dar nada por cerrado.
+      // Sin nada esperando, no se escribe (guardarTras: 400 ms, para ver que después no se escribe otra vez)
+      const q = crearGalerias({ ...veinte.deps, PRUEBA: false, archivo: () => archivo, guardarTras: 400 });
+      await q.recorrer({ url: veinte.dir(1) });
+      escrituras.length = 0;
+      q.alSuspender();
+      const sus = [`sin nada esperando: ${escrituras.length}`];
+      q.marcar({ sitio: M, urls: [deS(21), deS(22)], marcada: true });
+      sus.push(`al marcar dos: ${escrituras.length}`);
+      q.alSuspender();
+      sus.push(`al suspenderse: ${escrituras.length} (en el disco: ${enElDisco()})`);
+      await pausa(700);
+      sus.push(`después: ${escrituras.length}`);
+      eq('al suspenderse la máquina, las marcas que esperaban se escriben en ese momento (y no otra vez después); sin nada esperando, no se escribe', sus.join(' · '),
+        'sin nada esperando: 0 · al marcar dos: 0 · al suspenderse: 1 (en el disco: S21,S22) · después: 1');
+
+      // Un recorrido retenido en la página 8 (la máquina se suspende mientras la espera): lo leído hasta
+      // la 7 queda en el disco como va, sin darlo por cerrado
+      let soltar = null, enLa8 = false;
+      const retenida = new Promise(r => { soltar = r; });
+      const lento = sitioDeMentira(largas, { S: 'https://suspende.example' });
+      const enDiscoDe = (sitio) => { try { return JSON.parse(fs.readFileSync(archivo, 'utf8'))[sitio] || null; } catch { return null; } };
+      const r = crearGalerias({ ...lento.deps, PRUEBA: false, archivo: () => archivo,
+        abrirPagina: async (url) => { if (+(new URL(url).searchParams.get('p') || 1) === 8) { enLa8 = true; await retenida; } return lento.deps.abrirPagina(url); } });
+      const corriendo = r.recorrer({ url: lento.dir(1) });
+      await esperar(() => enLa8);
+      escrituras.length = 0;
+      r.alSuspender();
+      const guardada = enDiscoDe(lento.S);
+      eq('  con un recorrido en curso, al suspenderse se escribe lo leído hasta ahí, como va: "recorriendo", con la página por la que sigue, y el recorrido sigue en curso',
+        `${escrituras.length} ${escrituras.length === 1 ? 'escritura' : 'escrituras'} · en el disco: ${guardada ? `${guardada.estado} · ${guardada.paginas} páginas · ${guardada.titulos.length} títulos · sigue en ${guardada.siguiente.replace(lento.S, '')}` : 'nada'} · en curso: ${r.enCurso() === lento.S ? 'sí' : 'no'}`,
+        '1 escritura · en el disco: recorriendo · 7 páginas · 14 títulos · sigue en /lista/?p=8 · en curso: sí');
+      const sinBateria = crearGalerias({ ...lento.deps, PRUEBA: false, archivo: () => archivo });
+      sinBateria.leer();
+      eq('  si la máquina no vuelve (se apaga sin batería), al abrir el programa queda lo de las 7 páginas, como incompleta, y se puede seguir',
+        (({ estado, motivo, titulos, paginas, sePuedeSeguir }) => `${estado} (${motivo}) · ${titulos.length} títulos · ${paginas} páginas · se puede seguir: ${sePuedeSeguir}`)(sinBateria.de(lento.S)),
+        'incompleta (el programa se cerró en medio del recorrido) · 14 títulos · 7 páginas · se puede seguir: true');
+      soltar();
+      const vuelta = await corriendo;
+      eq('  y si vuelve, el recorrido sigue desde la página 8 y termina, sin repetir ninguna',
+        `${vuelta.galeria.estado} · ${vuelta.galeria.titulos.length} títulos · ${vuelta.galeria.paginas} páginas · pidió: ${lento.pedidos.join(' ')} · en el disco: ${enDiscoDe(lento.S).estado}`,
+        'completa · 18 títulos · 9 páginas · pidió: /lista/ /lista/?p=2 /lista/?p=3 /lista/?p=4 /lista/?p=5 /lista/?p=6 /lista/?p=7 /lista/?p=8 /lista/?p=9 · en el disco: completa');
     } finally {
       fs.writeFileSync = escribirDeVerdad;
     }

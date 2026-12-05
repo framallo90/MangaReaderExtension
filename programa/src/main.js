@@ -8,7 +8,7 @@
  * - Los archivos los arma una ventana oculta propia ("armador") con el mismo código que
  *   usa la extensión (generado/offscreen.js), y este proceso los escribe en el disco.
  */
-const { app, BrowserWindow, ipcMain, dialog, session, shell, Menu, nativeImage, Notification } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, session, shell, Menu, nativeImage, Notification, powerMonitor } = require('electron');
 const fs = require('fs'), path = require('path'), crypto = require('crypto');
 const nucleo = require('../generado/nucleo.js');
 const sitios = require('../generado/sitios.js');     // leer una lista de links pegada, igual que la extensión
@@ -1133,6 +1133,9 @@ async function abrirUI(visible = true) {
   });
   ui.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   ui.webContents.on('will-navigate', (e) => e.preventDefault());            // la interfaz no navega a ningún lado
+  // Windows se apaga, se reinicia o se cierra la sesión con el programa abierto (0.11.3): en Windows
+  // eso no avisa con before-quit, y lo de la galería se guarda acá (lo mismo que al salir)
+  ui.on('session-end', () => galerias.alSalir());
   await ui.loadFile(path.join(__dirname, 'ui', 'index.html'));
   if (visible) ui.show();
   return ui;
@@ -1354,6 +1357,9 @@ app.whenReady().then(async () => {
   if ((!PRUEBA || AVISOS) && !HUMO && !process.env.MR_DATOS) prepararAvisos();
   leerConfig();
   if (!PRUEBA) { leerGuardados(); leerRegistro(); galerias.leer(); }      // las pruebas arrancan con todo vacío y no lo escriben
+  // La máquina se suspende (0.11.3): lo de la galería que esperaba se escribe ya, sin dar nada por
+  // cerrado (si la máquina vuelve, todo sigue; si no vuelve, queda lo guardado)
+  powerMonitor.on('suspend', () => galerias.alSuspender());
   prepararSesion();
   if (HUMO) {
     try {

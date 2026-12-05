@@ -377,6 +377,15 @@ function crearGalerias(d) {
     escribir();                                     // (el archivo entero: también las marcas que faltaban)
   }
 
+  // Al suspenderse la máquina (0.11.3): se escribe ya lo que esté esperando, sin cambiar nada. Un
+  // recorrido en curso queda guardado como va ("recorriendo", con la página por la que iba): si la
+  // máquina vuelve, el recorrido sigue como si nada; si no vuelve (se quedó sin batería), al abrir
+  // el programa leer() lo deja como incompleta y se puede seguir desde esa página. No es alSalir:
+  // esa daría por cerrado un recorrido que todavía sigue. Sin nada esperando, no escribe.
+  function alSuspender() {
+    if (porGuardar || (corrida && galerias[corrida.sitio])) escribir();
+  }
+
   // Cancela el recorrido en curso: cierra la página que esté abierta y deja lo juntado
   function cancelar() {
     if (!corrida) return false;
@@ -463,7 +472,7 @@ function crearGalerias(d) {
     return publica(deSitio(url));
   }
 
-  return { leer, alSalir, de, marcas, recorrer, cancelar, marcar, buscarNuevo, encolarNuevo, olvidar,
+  return { leer, alSalir, alSuspender, de, marcas, recorrer, cancelar, marcar, buscarNuevo, encolarNuevo, olvidar,
     enCurso: () => (corrida ? corrida.sitio : ''),
     // Las galerías guardadas, sin sus títulos (para decir cuáles hay)
     lista: () => Object.values(galerias).map(g => ({ sitio: g.sitio, inicio: g.inicio, fecha: g.fecha, titulos: g.titulos.length, estado: g.estado })) };
