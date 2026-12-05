@@ -23,6 +23,28 @@
         document.body.appendChild(im);
       }
     }, 3000);
+  } else if (serie === 'perezosa') {
+    // La serie "perezosa" (2.11.5): los capítulos no tienen links; el desplegable dice "Cargando..."
+    // hasta que se lo toca (un clic) y ahí lo llena con los 12, del último al primero y con cero
+    // adelante, como one-piece-fans2.com. Elegir uno navega. El de idioma ya viene cargado: no hay
+    // que tocarlo. window.clics cuenta los clics de cada uno.
+    window.clics = { lista: 0, idioma: 0 };
+    document.write('<select id="lista"><option value="">Lista de capítulos</option><option value="Cargando...">Cargando...</option></select> ' +
+      '<select id="idioma"><option value="es">Español</option><option value="en">English</option></select>');
+    const lista = document.getElementById('lista');
+    lista.addEventListener('click', () => {
+      window.clics.lista++;
+      if (lista.options.length > 2) return;
+      setTimeout(() => {
+        lista.innerHTML = '<option value="">Lista de capítulos</option>' +
+          Array.from({ length: 12 }, (_, i) => String(12 - i).padStart(2, '0')).map(v => '<option value="' + v + '">' + v + '</option>').join('');
+      }, 800);
+    });
+    lista.addEventListener('change', () => { location.href = '/fx/perezosa/leer/' + lista.value; });
+    document.getElementById('idioma').addEventListener('click', () => window.clics.idioma++);
+    for (let i = 1; i <= pags; i++) {
+      document.write('<img style="display:block" width="420" height="640" src="/fx/img/' + serie + '/' + n + '/' + i + '.jpg">');
+    }
   } else if (serie === 'diferida') {
     // La serie "diferida" (2.11.4): las páginas con carga diferida (un marcador de 1×1 y la página en
     // data-src, sin nada que las cambie), y arriba un banner de otra carpeta (en la prueba responde 503)

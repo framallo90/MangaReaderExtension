@@ -34,7 +34,9 @@ const bloques = (nombres) => nombres.map(n => bloque(n, ASINC.has(n))).join('\n\
 // ── Para una página abierta (necesitan document y location) ──
 const LINEAS_PAGINA = [/const OURS = /, /const MIN_SIDE = /, /const PROBE_CONCURRENCY = /, /const sleep = /,
   /const SAGAS = /, /let userSagas = /, /let esquemaNombres = /, /const noSlash = /, /const MONTH_RE = /,
-  /const SVG_NS = /, /let fondosRecientes = /, /const unaPorPagina = /, /const sinRellenos = /];
+  /const SVG_NS = /, /let fondosRecientes = /, /const unaPorPagina = /, /const sinRellenos = /,
+  // (un desplegable de capítulos que dice "Cargando…" hasta que se lo toca: extensión 2.11.5, programa 0.11.4)
+  /const CARGANDO_RE = /, /const opcionesDeLaPagina = /];
 const FUNCIONES_PAGINA = ['absUrl', 'srcsetBest', 'lazyUrl', 'imgUrl', 'probeSize', 'urlDir', 'collectPages', 'flagNonPages',
   'countCandidates', 'sanitizeSegment', 'sanitizePath', 'chapterParam', 'cleanSerie', 'detectChapter', 'fmtNum', 'nameFor',
   'suggestName', 'pageKey', 'splitChapterUrl', 'numForms', 'isDateArchive', 'collectChapters', 'nextChapterUrl',
@@ -43,7 +45,8 @@ const FUNCIONES_PAGINA = ['absUrl', 'srcsetBest', 'lazyUrl', 'imgUrl', 'probeSiz
   // looksLikeChapter las usan si están
   'direccionDeFondo', 'urlsDeFondo', 'fondosDe', 'contenedorDeFondos', 'fondosDelContenedor', 'paginasDeFondo',
   'lectorDeFondoEnMarcos', 'elegirFondo', 'cuentaDeFondo', 'destinoDeTapa', 'esGrillaDeTapas', 'serieDeFondo', 'fondosDelAdaptador', 'marcoHijo',
-  'linkDeTarjeta', 'linkQueNoEsPagina', 'marcoGrande', 'fondoValeAca', 'hayMarcoGrande'];
+  'linkDeTarjeta', 'linkQueNoEsPagina', 'marcoGrande', 'fondoValeAca', 'hayMarcoGrande',
+  'despertarDesplegables'];
 
 const aviso = `// GENERADO por scripts/generar.js a partir de ${version}. No editar: los cambios van en la extensión\n// o en src/pagina/ (explorar.js y galeria.js).\n`;
 const pagina = `${aviso}(function () {

@@ -91,6 +91,15 @@ module.exports = async function probar(api) {
     const leidas = await api.analizar(S + '/mas-leidas/');
     eq('  un ranking de series con el puesto en data-number: son títulos, no capítulos', `${capitulosDe(leidas).length} capítulos · ${leidas.listas.find(l => l.tipo === 'titulos' && l.nombre === '/serie')?.items.map(i => i.texto).join(', ')}`,
       '0 capítulos · Alfa, Beta, Delta, Zeta');
+    // (0.11.4) Un capítulo sin links a los otros cuyo desplegable dice "Cargando..." hasta que se lo toca
+    // (como one-piece-fans2.com): el explorador lo despierta con un clic, sin navegar, y la lista por
+    // número sale con todos. Hasta la 0.11.3 no había lista: la extensión veía un solo capítulo.
+    const perezosa = await api.analizar(S + '/perezosa/leer/03');
+    const porNumero = perezosa.listas.find(l => l.id === 'x:extension');
+    eq('un capítulo cuyo desplegable dice "Cargando..." hasta que se lo toca: lo despierta sin navegar y la lista por número trae los 12, cada uno con su dirección',
+      `${perezosa.url.replace(S, '')} · ` + (porNumero ? `${porNumero.items.length} · ${[porNumero.items[0], porNumero.items[porNumero.items.length - 1]].map(i => i.numero + ' ' + i.url.replace(S, '')).join(' · ')}`
+        : 'sin la lista por número (' + (perezosa.listas.map(l => `${l.tipo} ${l.items.length}`).join(' | ') || 'ninguna') + ')'),
+      '/perezosa/leer/03 · 12 · 1 /perezosa/leer/01 · 12 /perezosa/leer/12');
 
     const cap = await api.analizar(S + '/leer/alfa-2/');
     eq('capítulo: lo reconoce y propone el nombre', `${cap.capitulo.serie} ${cap.capitulo.numero} → ${cap.capitulo.nombre}`, 'Alfa 2 → Alfa/Alfa 0002');
@@ -958,6 +967,19 @@ module.exports = async function probar(api) {
       `se cerró ${enMenosDe2({ ms: cerro4 })} · ${estados(api.verCola())} · ${escritas4() === -1 ? 'sin carpeta' : escritas4() + ' archivos'} · ${ls('Lento')}`,
       'se cerró en menos de 2 s · Lento/Lento 0004: cancelado · sin carpeta · Lento 0001.pdf | Lento 0002.pdf | Lento 0003');
     api.limpiar();
+    // Mientras busca las páginas: la página ya abrió, pero sus imágenes (que agrega después de cargar,
+    // como un sitio dibujado con JavaScript) no contestan todavía. El intento viejo está esperando la
+    // respuesta de la página, no al armador: se corta igual, cerrando su ventana
+    sitio.lento.paginas = true;
+    api.encolar([lento(5)], enLento);
+    await esperarQue(() => api.verCola()[0]?.estado === 'buscando páginas', 'el programa buscando las páginas');
+    await dormir(300);
+    const corte5 = await cortarEnElMedio();
+    sitio.lento.paginas = false;
+    eq('  lo mismo mientras busca las páginas (la página abrió y sus imágenes no contestan todavía): la ventana del intento viejo se cierra en el acto, el nuevo sale, y queda un solo archivo entero',
+      `${corte5.viejas} ventana · se cerró ${enMenosDe2(corte5)} · ${estados(await api.colaVacia())} · ${ls('Lento')}`,
+      '1 ventana · se cerró en menos de 2 s · Lento/Lento 0005: listo (6 páginas) · Lento 0001.pdf | Lento 0002.pdf | Lento 0003 | Lento 0005.pdf');
+    api.limpiar();
 
     // (estas series no quedan para las pruebas que siguen, que cuentan lo que hay en el registro)
     for (const s of ['proxy', 'directo', 'cache', 'lento']) api.quitarDelRegistro(s);
@@ -1415,6 +1437,19 @@ module.exports = async function probar(api) {
     await en(`window.dispatchEvent(new Event('focus'))`);
     await hasta(`document.querySelector('#avisoCarpetas').hidden`, 'el aviso quitado');
     eq('sin errores en la consola de la interfaz', consola.join(' | '), '');
+    // (0.11.4) Un pedido de la interfaz que llega cuando su ventana ya se cerró (el programa se cierra
+    // con la interfaz pidiendo algo): contesta como a una ventana desconocida, sin romper. Hasta la
+    // 0.11.3 rompía con "Object has been destroyed" (ui.webContents de una ventana ya destruida). Va
+    // al final porque cierra la interfaz (con --prueba el programa sigue abierto sin ella).
+    {
+      const { ipcMain, BrowserWindow } = require('electron');
+      const interfaz = BrowserWindow.getAllWindows().find(w => /index\.html$/.test(w.webContents.getURL()));
+      interfaz.destroy();
+      const leerRegistro = ipcMain._invokeHandlers.get('registro:leer');          // (el manejador tal cual lo registró atender)
+      eq('un pedido de la interfaz que llega con su ventana ya cerrada: contesta "ventana desconocida", sin romper',
+        await Promise.resolve().then(() => leerRegistro({ sender: {} })).then(r => JSON.stringify(r), e => 'rompió: ' + e.message),
+        '{"ok":false,"error":"Pedido de una ventana desconocida"}');
+    }
   } finally {
     await sitio.cerrar();
     await tapas.cerrar();

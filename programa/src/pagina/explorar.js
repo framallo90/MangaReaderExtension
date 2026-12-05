@@ -619,6 +619,16 @@
         if (await desplegar()) await bajarTodo(6);
         await bajarPaneles();
       }
+      // Un desplegable de capítulos que dice "Cargando…" hasta que se lo toca (0.11.4, con la regla de
+      // la extensión 2.11.5: despertarDesplegables): se le manda un clic y se espera hasta 10 s a que
+      // se llene. También en un capítulo abierto, que es donde suele estar (one-piece-fans2.com)
+      if (!soloNuevos && typeof despertarDesplegables === 'function') {
+        const antes = opcionesDeLaPagina();
+        if (despertarDesplegables()) {
+          for (let i = 0; i < 40 && opcionesDeLaPagina() <= antes; i++) await sleep(250);
+          await sleep(300);                           // (lo que el sitio agregue de una tanda)
+        }
+      }
       const resultados = soloNuevos && !!antesDeBuscar;
       const links = juntarLinks(resultados);
 

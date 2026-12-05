@@ -348,7 +348,10 @@ function iniciar({ tapas = false, galeria = false, catalogo = null } = {}) {
   // /leer/lento-1/ no contesta; mientras `lento.armador` es true, las imágenes de /leer/lento-2/ no
   // contestan desde el segundo pedido de cada una (el primero es el de la página; el segundo, el del
   // armador). `cabeceras[dirección]`: las cabeceras del último pedido de cada imagen de /img/cache/.
-  const lento = { pagina: false, armador: false };
+  // Mientras `lento.paginas` es true, las imágenes de /leer/lento-5/ no contestan: esa página las agrega
+  // después de cargar (como un sitio dibujado con JavaScript), así que abre y el programa queda
+  // buscando las páginas.
+  const lento = { pagina: false, armador: false, paginas: false };
   const retener = (cuando, seguir) => { const fin = Date.now() + 30000; const mirar = () => (cuando() && Date.now() < fin ? setTimeout(mirar, 50) : seguir()); mirar(); };
   const srv = http.createServer((req, res) => {
     const [u, consulta = ''] = req.url.split('?');
@@ -357,7 +360,10 @@ function iniciar({ tapas = false, galeria = false, catalogo = null } = {}) {
     let ml = u.match(/^\/leer\/(lento|cache)-(\d)\/$/);
     if (ml) {
       (pedidos.horas[u] = pedidos.horas[u] || []).push(Date.now());
-      const responder = () => enviar('text/html; charset=utf-8', pagina(`${ml[1] === 'lento' ? 'Lento' : 'Cache'} Capítulo ${ml[2]} | Sitio de prueba`, menu + imagenes(ml[1] + '/' + ml[2], false)));
+      const cuerpo = u === '/leer/lento-5/'
+        ? menu + `<script>addEventListener('load', () => document.body.insertAdjacentHTML('beforeend', ${JSON.stringify(imagenes('lento/5', false))}))</script>`
+        : menu + imagenes(ml[1] + '/' + ml[2], false);
+      const responder = () => enviar('text/html; charset=utf-8', pagina(`${ml[1] === 'lento' ? 'Lento' : 'Cache'} Capítulo ${ml[2]} | Sitio de prueba`, cuerpo));
       return u === '/leer/lento-1/' ? retener(() => lento.pagina, responder) : responder();
     }
     ml = u.match(/^\/img\/(lento|cache)\/(\d)\/\d\.jpg$/);
@@ -368,6 +374,7 @@ function iniciar({ tapas = false, galeria = false, catalogo = null } = {}) {
         pedidos.cabeceras[u] = { 'cache-control': req.headers['cache-control'] || '', pragma: req.headers.pragma || '' };
         return enviar('image/jpeg', JPG, 200, { 'Cache-Control': 'max-age=3600' });      // se puede guardar en la caché
       }
+      if (ml[2] === '5') return retener(() => lento.paginas, () => enviar('image/jpeg', JPG));
       const segundo = pedidos.horas[u].length >= 2;
       return ml[2] === '2' && segundo ? retener(() => lento.armador, () => enviar('image/jpeg', JPG)) : enviar('image/jpeg', JPG);
     }
@@ -534,6 +541,22 @@ function iniciar({ tapas = false, galeria = false, catalogo = null } = {}) {
     }
     if (/^\/img\/(vacio|relacionado)\/1\/\d\.jpg$/.test(u)) return enviar('image/jpeg', JPG);
     if (u === '/img/relacionados/beta.jpg') { anotarHora(); return enviar('text/plain', 'ocupado', 503); }
+    // (0.11.4) Un capítulo sin links a los otros cuyo desplegable dice "Cargando..." hasta que se lo
+    // toca (un clic), y ahí trae los 12, del último al primero y con cero adelante, como
+    // one-piece-fans2.com. El de idioma ya viene cargado. window.clics cuenta los clics de cada uno.
+    m = u.match(/^\/perezosa\/leer\/(\d\d)$/);
+    if (m) {
+      const despertar = `<script>window.clics = { lista: 0, idioma: 0 };
+        const lista = document.getElementById('lista');
+        lista.addEventListener('click', () => { window.clics.lista++; if (lista.options.length > 2) return;
+          setTimeout(() => { lista.innerHTML = '<option value="">Lista de capítulos</option>' + Array.from({ length: 12 }, (_, i) => String(12 - i).padStart(2, '0')).map(v => '<option value="' + v + '">' + v + '</option>').join(''); }, 400); });
+        lista.addEventListener('change', () => { location.href = '/perezosa/leer/' + lista.value; });
+        document.getElementById('idioma').addEventListener('click', () => window.clics.idioma++);</script>`;
+      return html(pagina(`Perezosa Capítulo ${m[1]} | Sitio de prueba`, menu +
+        '<select id="lista"><option value="">Lista de capítulos</option><option value="Cargando...">Cargando...</option></select> ' +
+        '<select id="idioma"><option value="es">Español</option><option value="en">English</option></select>' + despertar + imagenes('perezosa/' + m[1], false)));
+    }
+    if (/^\/img\/perezosa\/\d\d\/\d\.jpg$/.test(u)) return enviar('image/jpeg', JPG);
     // Un capítulo con un aviso en el medio (una imagen que lleva a otro sitio)
     if (u === '/leer/avisos-1/') {
       pedidos.avisos = (pedidos.avisos || 0) + 1;

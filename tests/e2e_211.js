@@ -851,6 +851,72 @@ const AREAS = {
       `fondos: ${guardado.fondos} · ${await b.ext.eval(`[...document.querySelectorAll('#adLista .s-datos')].map(s => s.textContent).join(' | ')`)}`,
       'fondos: true · contenedor: #reader · páginas dibujadas de fondo');
     await b.ext.eval(`chrome.storage.local.remove('adaptadores')`);
+
+    // Una página SVG con algo dibujado encima del escaneo (texto, una franja): no alcanza con el
+    // escaneo de adentro y se dibuja entera en un canvas (desdeSvg de offscreen.js). Se le pasa al
+    // armador, abierto como página de la extensión, un SVG armado acá: el escaneo rojo, una franja azul
+    // arriba y un texto negro. Del JPG que devuelve se miran el tamaño y los colores. Con el ancho en %
+    // (como Issuu) vale el tamaño del viewBox: hasta la 2.11.4 salía de 100 × 150, achicada y cortada.
+    // Con el ancho en números, ese. (05-12-2026)
+    const armador = await b.cdp.open(`chrome-extension://${b.extId}/offscreen.html`);
+    await armador.waitFor(`document.readyState === 'complete' && typeof desdeSvg === 'function'`, 'el armador como página');
+    const dibujo = await armador.eval(`(async () => {
+      const c = document.createElement('canvas'); c.width = 200; c.height = 300;
+      const x = c.getContext('2d'); x.fillStyle = '#d00'; x.fillRect(0, 0, 200, 300);
+      const escaneo = c.toDataURL('image/jpeg', 0.9);
+      const svg = (encima, raiz = 'viewBox="0 0 200 300" width="100%" height="100%"') => new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg" ' + raiz + '>' +
+        '<image width="200" height="300" href="' + escaneo + '"/>' + encima + '</svg>');
+      const ENCIMA = '<rect width="200" height="30" fill="#00d"/><text x="10" y="180" font-size="56" font-family="sans-serif" font-weight="bold" fill="#000">ABC</text>';
+      // (los puntos se miran en proporción al tamaño: arriba la franja, abajo el escaneo, en el medio el texto)
+      const leer = async (r) => {
+        const bm = await createImageBitmap(new Blob([r.data]));
+        const k = document.createElement('canvas'); k.width = bm.width; k.height = bm.height;
+        const kx = k.getContext('2d'); kx.drawImage(bm, 0, 0);
+        const color = (fx, fy) => { const [R, G, B] = kx.getImageData(Math.floor(bm.width * fx), Math.floor(bm.height * fy), 1, 1).data;
+          return R > 150 && G < 90 && B < 90 ? 'rojo' : B > 150 && R < 90 && G < 90 ? 'azul' : R < 70 && G < 70 && B < 70 ? 'negro' : R + ',' + G + ',' + B; };
+        const d = kx.getImageData(0, Math.floor(bm.height * 0.43), bm.width, Math.floor(bm.height * 0.2)).data;
+        let negros = 0;
+        for (let i = 0; i < d.length; i += 4) if (d[i] < 70 && d[i + 1] < 70 && d[i + 2] < 70) negros++;
+        return r.ext + ' ' + bm.width + '×' + bm.height + ' · arriba ' + color(0.5, 0.03) + ' · abajo ' + color(0.5, 0.93) + ' · texto: ' + (negros > 200 ? 'sí' : 'no (' + negros + ' puntos)');
+      };
+      const enPorciento = await leer(await desdeSvg(svg(ENCIMA)));
+      const enNumeros = await leer(await desdeSvg(svg(ENCIMA, 'viewBox="0 0 200 300" width="400" height="600"')));
+      // Sin nada encima (el escaneo y el rectángulo transparente del link, como en Issuu): el escaneo tal cual
+      const solo = await desdeSvg(svg('<a href="https://s.com"><rect fill="transparent" width="10" height="10"/></a>'));
+      const igual = btoa(String.fromCharCode(...solo.data)) === escaneo.split(',')[1];
+      return enPorciento + ' | con el ancho en números: ' + enNumeros + ' | sin nada encima: ' + solo.ext + (igual ? ', los mismos bytes del escaneo' : ', recodificado');
+    })()`);
+    await armador.close();
+    eq('una página SVG con texto y una franja encima del escaneo se dibuja entera, con las tres cosas: con el ancho en % (como Issuu), del tamaño del viewBox; en números, de ese; sin nada encima, sale el escaneo tal cual',
+      dibujo, 'jpg 200×300 · arriba azul · abajo rojo · texto: sí | con el ancho en números: jpg 400×600 · arriba azul · abajo rojo · texto: sí | sin nada encima: jpg, los mismos bytes del escaneo');
+  },
+
+  // ═══ 6b. Un desplegable de capítulos que el sitio llena recién al tocarlo (2.11.5) ═══
+  async desplegable({ b, S, eq }) {
+    console.log('\n── 2.11.5 · Un desplegable de capítulos que dice "Cargando..." hasta que se lo toca (como one-piece-fans2.com)');
+    const url = S + '/fx/perezosa/leer/03';
+    const pg = await b.cdp.open(url);
+    await pg.waitFor(`document.readyState === 'complete' && !!document.querySelector('#lista')`, 'el capítulo con el desplegable');
+    const antes = await pg.eval(`document.querySelector('#lista').options.length`);
+    await pedir(b, url, 'batch');
+    await pg.waitFor(`document.querySelectorAll('#mr-chapter .mr-chapter-item').length >= 12`, 'la lista con los 12 capítulos', 15000).catch(() => {});
+    await sleep(300);
+    const LISTA = `(() => { const r = [...document.querySelectorAll('#mr-chapter-list .mr-chapter-item')].map(l => l.querySelector('.mr-chapter-n').textContent + ' · ' + l.querySelector('.mr-chapter-t').textContent);
+      return r.length > 5 ? r.slice(0, 3).join(' | ') + ' | … | ' + r.slice(-2).join(' | ') : r.join(' | '); })()`;
+    const DIALOGO = `document.querySelector('#mr-chapter-count').textContent + ' · ' + ${LISTA} + ' · del ' + document.querySelector('#mr-chapter-from').value + ' al ' + document.querySelector('#mr-chapter-to').value`;
+    eq('al abrir "Descargar varios capítulos", el desplegable que decía "Cargando..." se despierta con un clic y la lista sale con los 12 capítulos, del 1 al 12, y el rango desde el abierto hasta el último',
+      `antes: ${antes} opciones · ${await pg.eval(DIALOGO)}`,
+      'antes: 2 opciones · 12 capítulos · 0 marcados · 1 · 01 | 2 · 02 | 3 · 03 | … | 11 · 11 | 12 · 12 · del 3 al 12');
+    eq('  sin elegir nada ni navegar, y sin tocar el otro desplegable (el de idioma, que ya estaba cargado)',
+      await pg.eval(`location.pathname + ' · elegido: "' + document.querySelector('#lista').value + '" · clics: lista ' + window.clics.lista + ', idioma ' + window.clics.idioma`),
+      '/fx/perezosa/leer/03 · elegido: "" · clics: lista 1, idioma 0');
+    // "Buscar de nuevo" con el desplegable ya lleno: no lo vuelve a tocar, y lo tildado se conserva
+    await pg.eval(`(() => { document.querySelector('#mr-chapter-list .mr-chapter-item[data-i="4"] input').click(); document.querySelector('#mr-chapter-reload').click(); })()`);
+    await sleep(500);
+    eq('  "Buscar de nuevo" con el desplegable ya lleno no lo vuelve a tocar, y lo tildado sigue tildado',
+      await pg.eval(`document.querySelector('#mr-chapter-count').textContent + ' · tildado: ' + [...document.querySelectorAll('#mr-chapter-list .mr-chapter-item')].filter(l => l.querySelector('input').checked).map(l => l.querySelector('.mr-chapter-n').textContent).join(',') + ' · clics: lista ' + window.clics.lista`),
+      '12 capítulos · 1 marcado · tildado: 5 · clics: lista 1');
+    await pg.close();
   },
 
   // ═══ 7b. Un 503 en las imágenes que carga la página del capítulo (2.11.4) ═══

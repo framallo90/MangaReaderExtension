@@ -11,6 +11,9 @@ echo "== Versión: $V"
 for f in content.js background.js offscreen.js popup.js opciones.js sagas.js sitios.js agrupar.js plantilla.js estilos.js ajustes.js; do
   if [ -f "$DIR/$f" ]; then node --check "$DIR/$f"; fi
 done && echo "Sintaxis OK"
+# Las herramientas de prueba también (05-12-2026): probar_sitio.js estuvo once días sin arrancar por
+# un error de sintaxis, porque no la corre ninguna suite
+for f in tests/*.js programa/tests/*.js programa/scripts/*.js; do node --check "$f"; done && echo "Sintaxis de las herramientas de prueba OK"
 echo "== Nombres y dirección";              node tests/test_nombres.js   "$DIR"
 echo "== Capítulos (descarga de varios)";   node tests/test_capitulos.js "$DIR"
 echo "== Filtro de publicidad";             node tests/test_filtro.js    "$DIR"

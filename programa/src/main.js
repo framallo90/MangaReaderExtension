@@ -1152,7 +1152,8 @@ async function correr(canal, arg) {
 function atender(canal, fn) {
   manejadores.set(canal, fn);
   ipcMain.handle(canal, async (e, arg) => {
-    if (!ui || e.sender !== ui.webContents) return { ok: false, error: 'Pedido de una ventana desconocida' };
+    // (con la ventana ya cerrada, ui.webContents rompe: el pedido llegó tarde, de una ventana que ya no está)
+    if (!ui || ui.isDestroyed() || e.sender !== ui.webContents) return { ok: false, error: 'Pedido de una ventana desconocida' };
     return correr(canal, arg);
   });
 }

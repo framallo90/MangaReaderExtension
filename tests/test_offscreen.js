@@ -146,6 +146,17 @@ function jpegHeader({ sof = 0xC0, w = 800, h = 1200, comps = 3, precision = 8 } 
     const b64 = jpg.toString('base64').replace(/(.{76})/g, '$1&#10;');
     const r2 = await off.desdeSvg(enc(`<svg xmlns="http://www.w3.org/2000/svg"><image href="data:image/jpeg;base64,${b64}"/></svg>`));
     eq('  con el base64 cortado con entidades (&#10;): el mismo JPG', `${r2.ext} · ${Buffer.from(r2.data).equals(jpg)}`, 'jpg · true');
+    // El tamaño con que se dibuja una que no es un solo escaneo (2.11.5): sin ancho, o con el ancho en %
+    // (como Issuu), vale el viewBox (el navegador inventa 300 × 150 con la forma del viewBox); con el
+    // ancho en números, el que da el navegador. Solo cuenta el <svg> de afuera, no uno de adentro.
+    if (typeof off.medidaDeSvg === 'function') {
+      const m = (s, w, h) => { const r = off.medidaDeSvg(s, w, h); return r.w + '×' + r.h; };
+      eq('  el tamaño para dibujarla: en % o sin ancho, el del viewBox; en números (con px o sin), el del navegador; sin viewBox, el del navegador; un <svg> de adentro no cuenta',
+        [m('<svg height="100%" viewBox="0 0 200 300" width="100%">', 100, 150), m('<svg viewBox="0 0 420 640">', 300, 150),
+          m('<svg width="400" height="600" viewBox="0 0 200 300">', 400, 600), m("<svg width='840px' height='1280px' viewBox='0 0 420 640'>", 840, 1280),
+          m('<svg width="100%" height="100%">', 300, 150), m('<svg viewBox="0 0 420 640"><g stroke-width="2"><svg width="10" viewBox="0 0 1 1"/></g></svg>', 300, 150)].join(' | '),
+        '200×300 | 420×640 | 400×600 | 840×1280 | 300×150 | 420×640');
+    }
 
     // Por loadAll, como en un capítulo de verdad: la página es un SVG y en el PDF entra el escaneo.
     // Una con el escaneo por dirección (relativa al SVG) lo baja; una con dos imágenes de afuera

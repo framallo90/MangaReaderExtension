@@ -12,6 +12,9 @@
 //                    el Chrome de todos los días)
 //   PAUSA=0 CONCURRENCIA=8   ritmo del lote (segundos entre capítulos, imágenes medidas a la vez)
 //   ESPERA=20        segundos que espera a que el sitio arme la página antes de mirar (6 si no se dice)
+//   TOCAR=1          antes de mirar, toca los desplegables que todavía no cargaron (los que tienen
+//                    hasta 3 opciones), como haría alguien al abrirlos: hay sitios que los llenan recién
+//                    ahí (one-piece-fans2.com: "Cargando..." hasta que se toca, y después 1.201 capítulos)
 //   ADAPTADOR='{"sitio":"sitio.com","contenedor":"#comic"}'   un adaptador para ese sitio, como
 //                    si se hubiera guardado en opciones (contenedor, imagenes, ignorar, patron)
 // El lector puede estar en un iframe: se dice qué marcos hay, cuántas páginas cuenta la extensión
@@ -45,7 +48,7 @@ const UI = `(document.querySelector('#mr-host')?.shadowRoot || document)`;
 const MARCO = `() => { const ui = ${UI}, n = ui.querySelector('#mr-save-next');
   return { url: location.href, grandes: [...document.images].filter(i => i.naturalWidth >= 250 && i.naturalHeight >= 250).length,
     // (desde la 2.11.4 la cuenta trae también las páginas: { n, urls, cargadas, … }; antes, solo el número)
-    cuenta: typeof window.__mangaReaderCuenta === 'function' ? ((c) => (typeof c === 'number' ? c : c && typeof c.n === 'number' ? (c.urls ? `${c.n} (${c.urls.length} páginas, ${(c.cargadas || []).filter(u => c.urls.includes(u)).length} cargadas)` : c.n) : -1))(window.__mangaReaderCuenta()) : -1,
+    cuenta: typeof window.__mangaReaderCuenta === 'function' ? ((c) => (typeof c === 'number' ? c : c && typeof c.n === 'number' ? (c.urls ? c.n + ' (' + c.urls.length + ' páginas, ' + (c.cargadas || []).filter(u => c.urls.includes(u)).length + ' cargadas)' : c.n) : -1))(window.__mangaReaderCuenta()) : -1,
     iframes: document.querySelectorAll('iframe').length,
     dialogo: !!ui.querySelector('#mr-save-name'), nombre: ui.querySelector('#mr-save-name')?.value || '',
     conteo: ui.querySelector('#mr-save-count')?.textContent || '', siguiente: n ? !n.hidden : false,
@@ -78,6 +81,15 @@ function archivos(b) {
     const pg = await b.cdp.open(url);
     await pg.waitFor(`document.readyState === 'complete'`, 'la página', 45000);
     await sleep((+process.env.ESPERA || 6) * 1000);       // tiempo para que el sitio arme la página (ESPERA=20: 20 s)
+    if (process.env.TOCAR) {
+      // (se tocan como con el mouse, y se espera hasta 10 s a que alguno crezca)
+      const tocados = await pg.eval(`(async () => {
+        const flacos = [...document.querySelectorAll('select')].filter(s => s.options.length <= 3);
+        for (const s of flacos) { s.focus(); for (const t of ['pointerdown', 'mousedown', 'mouseup', 'click']) s.dispatchEvent(new MouseEvent(t, { bubbles: true })); s.blur(); }
+        for (let i = 0; i < 40 && flacos.some(s => s.options.length <= 3); i++) await new Promise(r => setTimeout(r, 250));
+        return flacos.length; })()`);
+      console.log(`Toqué ${tocados} desplegable${tocados === 1 ? '' : 's'} que no había${tocados === 1 ? '' : 'n'} cargado`);
+    }
     const here = await pg.eval('location.href');
     console.log('Página:   ' + here);
     console.log('Título:   ' + await pg.eval('document.title'));
@@ -121,11 +133,23 @@ function archivos(b) {
 
     await b.command(here, 'batch');
     await pg.waitFor(`!!document.querySelector('#mr-chapter-go')`, 'el diálogo de varios capítulos');
+    // (la lista puede crecer después de abierto: desde la 2.11.5, si un desplegable decía "Cargando…",
+    // cuando el sitio lo llena. Se espera a que la cuenta quede igual tres veces seguidas, hasta 15 s)
+    for (let i = 0, iguales = 0, antes = ''; i < 30 && iguales < 3; i++) {
+      await sleep(500);
+      const ahora = await pg.eval(`document.querySelector('#mr-chapter-count').textContent`);
+      iguales = ahora === antes ? iguales + 1 : 0;
+      antes = ahora;
+    }
     console.log('\nDiálogo "Descargar varios capítulos":');
     console.log('  Dirección de los capítulos: ' + await pg.eval(`document.querySelector('#mr-chapter-tpl').value`) +
       (await pg.eval(`document.querySelector('#mr-chapter-more').open`) ? '   (supuesta: conviene revisarla)' : ''));
     console.log('  ' + await pg.eval(`document.querySelector('#mr-chapter-count').textContent`));
-    const why = await pg.eval(`(() => { const w = document.querySelector('#mr-chapter-why'); return w && !w.hidden ? w.textContent : ''; })()`);
+    // Las puntas de la lista (los tres primeros renglones y los dos últimos): número · nombre
+    console.log('  Lista: ' + await pg.eval(`(() => { const r = [...document.querySelectorAll('#mr-chapter-list .mr-chapter-item')]
+      .map(l => l.querySelector('.mr-chapter-n').textContent + ' · ' + l.querySelector('.mr-chapter-t').textContent);
+      return r.length > 5 ? r.slice(0, 3).join(' | ') + ' | … | ' + r.slice(-2).join(' | ') : r.join(' | '); })()`));
+    const why =await pg.eval(`(() => { const w = document.querySelector('#mr-chapter-why'); return w && !w.hidden ? w.textContent : ''; })()`);
     if (why) console.log('  ' + why);
     console.log('  Rango sugerido: del ' + await pg.eval(`document.querySelector('#mr-chapter-from').value`) + ' al ' + await pg.eval(`document.querySelector('#mr-chapter-to').value`));
 
