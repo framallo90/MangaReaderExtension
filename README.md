@@ -4,8 +4,8 @@ Dos herramientas para guardar capítulos de manga y cómics como **PDF**, **CBZ*
 
 | | Qué es | Versión | Dónde está |
 |---|---|---|---|
-| 🧩 **La extensión** | Se usa desde Chrome, sobre la página que tenés abierta | 2.11.4 | `manga-reader-ext(ver 24-11-2026-3)/manga-reader-ext` |
-| 🖥 **El programa** | Aplicación de escritorio: pegás una dirección y explorás lo que hay | 0.11.3 | `programa/` |
+| 🧩 **La extensión** | Se usa desde Chrome, sobre la página que tenés abierta | 2.11.5 | `manga-reader-ext(ver 05-12-2026)/manga-reader-ext` |
+| 🖥 **El programa** | Aplicación de escritorio: pegás una dirección y explorás lo que hay | 0.11.4 | `programa/` |
 
 Funcionan por separado y comparten el mismo código para detectar páginas, armar nombres y generar los archivos. Son de uso personal, están en español y todo corre en tu máquina, sin servidor.
 
@@ -22,7 +22,7 @@ JavaScript plano (Manifest V3), sin dependencias ni compilación.
 | | |
 |---|---|
 | 💾 **Guardar el capítulo abierto** | Detecta las páginas, arma el nombre y lo guarda en el formato que elijas |
-| 📦 **Descargar varios capítulos** | Un rango ("del 1 al 50"), los que tildes en la lista, o una lista de links pegada |
+| 📦 **Descargar varios capítulos** | Un rango ("del 1 al 50"), los que tildes en la lista, o una lista de links pegada. Si la lista de capítulos del sitio es un desplegable que dice "Cargando…" hasta que lo tocás, lo despierta sola |
 | 📚 **Tomos** | Si la página separa los capítulos en tomos o sagas, los muestra agrupados y se marca un tomo entero con un clic |
 | 🧹 **Filtro de publicidad** | Deja afuera logos, banners, avisos y páginas de créditos; se corrige con un clic en las miniaturas |
 | 🔀 **Orden de las páginas** | Las miniaturas se arrastran o se mueven con ▲▼, se invierten o se ordenan por número: ese orden es el del PDF y el del CBZ |
@@ -196,7 +196,7 @@ Aplicación de escritorio para Windows, hecha con Electron y JavaScript plano. H
 | 🖼 **Tapas** | Si la página muestra la tapa de cada título, la lista se ve como un mosaico de tapas. Un botón vuelve a la lista de renglones |
 | 🌐 **Ver todo el sitio** | La galería del sitio: todos los títulos de su listado, cada uno con su tapa, juntados recorriendo las páginas del listado (con tope, Cancelar y "Seguir desde donde quedó"). Con buscador y filtros: lo que ya tengo, lo que me falta, con y sin tapa, desaparecidas, tipo e idioma. Queda guardada por sitio (también si la máquina se suspende o Windows se apaga en el medio) y se refresca cuando lo pedís. Desde ahí se abren los títulos, se marcan series y se baja lo nuevo de todas juntas |
 | 🔎 **Buscar en el sitio** | Si la página tiene buscador, queda un cuadro en el programa: escribís un nombre y muestra lo que trae el buscador del propio sitio |
-| 🧩 **Listas incompletas o escondidas** | Abre la pestaña "Capítulos", toca "Ver más" y baja los paneles con barra propia. Si la página muestra solo el primer capítulo y el último, "Completar" suma los del medio por número |
+| 🧩 **Listas incompletas o escondidas** | Abre la pestaña "Capítulos", toca "Ver más", baja los paneles con barra propia y despierta el desplegable de capítulos que dice "Cargando…" hasta que se lo toca. Si la página muestra solo el primer capítulo y el último, "Completar" suma los del medio por número |
 | 📑 **Listados largos** | Baja hasta el final para ver lo que la página carga de a poco. "Traer más páginas" suma las 10 siguientes y "Traer todas" sigue hasta el final |
 | 📚 **Volúmenes y sagas** | Si la página separa los capítulos en volúmenes o sagas, aparecen agrupados y se tilda el grupo entero |
 | 🧹 **Revisar páginas** | En un capítulo, muestra todas sus imágenes con lo que tomó por publicidad apagado y el motivo. Un toque pone o saca cada una |
@@ -266,6 +266,19 @@ Lo que todavía le falta y cómo está armado: [programa/README.md](programa/REA
 # Actualizaciones
 
 Lo más nuevo arriba. El historial completo de la extensión está en la sección 15 de [DOCUMENTACION.md](DOCUMENTACION.md).
+
+### 05-12-2026 · Extensión 2.11.5 y programa 0.11.4
+
+Lo que quedaba abierto, cerrado, y lo que encontraron las pruebas nuevas.
+
+- **Tu sitio principal, entero en "Descargar varios capítulos".** En one-piece-fans2.com la lista de capítulos es un desplegable que dice "Cargando..." hasta que alguien lo toca; recién ahí trae los 1.201 capítulos. La extensión veía uno solo y sugería "del 1 al 1". Ahora lo despierta sola al abrir el diálogo (un clic que no elige nada ni cambia de página) y la lista sale con los 1.201, del 1 al 1201. Probado contra el sitio real: lista completa y un lote del 1200 y el 1201, enteros, en 13 s. El programa usa la misma regla en el explorador.
+- **Páginas SVG con texto encima,** que se dibujan enteras: la primera prueba de ese camino en un navegador encontró que con el ancho en % (como en Issuu) salían achicadas a la mitad. Arreglado.
+- **El programa, un error al cerrar:** si la interfaz pedía algo justo cuando se cerraba su ventana, el pedido rompía con "Object has been destroyed". Ahora contesta como a una ventana desconocida.
+- **Cancelar mientras busca las páginas** tiene su prueba (era lo único que faltaba de cortar un capítulo en el medio).
+- **Instalado en otra carpeta,** en silencio, dos veces. Para todos los usuarios no se pudo: pide permisos de administrador.
+- **Herramientas de prueba:** `probar_sitio.js` no arrancaba desde la 2.11.4 (un error de sintaxis): arreglado, con `TOCAR=1` para tocar los desplegables antes de mirar. `correr.sh` revisa ahora la sintaxis de todas las herramientas de prueba. `seccion.js` corre la sección que se elija (`galeria`, `cortar` o `capitulos`).
+- **Probado dos veces sobre lo commiteado:** en el repositorio y en un clon nuevo de GitHub, con su propio instalador instalado en otra carpeta. Pasaron las 602 de Node, las 313 de `npm run prueba`, las 174 + 128 del navegador, la suspensión, la galería con 33.000 títulos, la de 300 páginas y los botones del aviso. Contra one-piece-fans2.com, los 1.201 capítulos las dos veces. En la segunda vuelta, los botones del aviso fallaron una vez: había quedado el acceso directo del programa de desarrollo, que usa el mismo identificador de avisos, y Windows le mandó los clics a él. Con Windows limpio, 4 de 4.
+- **Sigue abierto:** los botones del aviso cuando en la misma máquina están el programa de desarrollo (`npm start`) y el instalado (usan el mismo identificador y Windows elige uno; arreglo propuesto: un identificador distinto para el de desarrollo); instalar para todos los usuarios; la suspensión y el apagado de Windows de verdad; un 429 o un 503 que mande un sitio por su cuenta; una corrida de horas contra un sitio real.
 
 ### 05-12-2026 · Programa 0.11.3
 
@@ -598,8 +611,8 @@ node tests/e2e_211.js       # solo lo que sumó la 2.11 (SOLO=cola,ritmo… para
 node tests/lote_largo.js    # un lote de decenas de capítulos seguidos
 ```
 
-- El programa tiene las suyas: `cd programa` y `npm run prueba` (226 comprobaciones, unos 6 minutos y medio). `npm run avisos` aprieta de verdad los botones del aviso de fin de cola (muestra avisos en la pantalla). `node programa/tests/proxy.js --sitio <dirección> --codigo 503` es el proxy que provoca un 429 o un 503 de verdad delante de un sitio real; el programa lo usa con `MR_PROXY=<dirección del proxy> npm start` (detalle en la sección 11 de [DOCUMENTACION.md](DOCUMENTACION.md)).
-- `bash tests/correr.sh` son 601 comprobaciones en Node; en el navegador, `SOLO=shadow node tests/e2e.js` (174) y `node tests/e2e_211.js` por tandas (`SOLO=iframes,cola,insignia`, `SOLO=ritmo,espera`, `SOLO=orden,adaptadores,carpeta,pegar,teclado,menores`, `SOLO=fondos` y `SOLO=imagenes`): cada comando tiene que entrar en 10 minutos.
+- El programa tiene las suyas: `cd programa` y `npm run prueba` (313 comprobaciones, unos 12 minutos y medio: no entra en los 10 minutos de un comando, va de fondo). `npm run avisos` aprieta de verdad los botones del aviso de fin de cola (muestra avisos en la pantalla). `node programa/tests/proxy.js --sitio <dirección> --codigo 503` es el proxy que provoca un 429 o un 503 de verdad delante de un sitio real; el programa lo usa con `MR_PROXY=<dirección del proxy> npm start` (detalle en la sección 11 de [DOCUMENTACION.md](DOCUMENTACION.md)).
+- `bash tests/correr.sh` son 602 comprobaciones en Node (y revisa la sintaxis de todas las herramientas de prueba); en el navegador, `SOLO=shadow node tests/e2e.js` (174) y `node tests/e2e_211.js` por tandas (`SOLO=iframes,cola,insignia`, `SOLO=ritmo,espera`, `SOLO=orden,adaptadores,carpeta,pegar,teclado,menores`, `SOLO=fondos`, `SOLO=imagenes` y `SOLO=desplegable`): cada comando tiene que entrar en 10 minutos, y van de a una (dos a la vez hacen fallar las de tiempo).
 - Las pruebas en navegador necesitan el Chromium de Playwright (`%LOCALAPPDATA%\ms-playwright\chromium-*`) o el de la variable `CHROMIUM`. El Chrome común ya no acepta cargar extensiones por línea de comandos.
 - `node tests/probar_sitio.js "<dirección>"` informa qué detecta la extensión en una página, sin dejar archivos: también si el lector está en un iframe y en qué marco se abre el diálogo. Con un rango (`1100 1119`) baja esos capítulos, y con `guardar` el capítulo abierto, a una carpeta temporal que se borra. `PAUSA=0 CONCURRENCIA=8` ponen el ritmo del lote y `ADAPTADOR='{"sitio":"…","contenedor":"…"}'` un adaptador.
 - `node tests/probar_version.js` hace de verdad el pedido a GitHub del aviso de versión nueva y dice qué contestó (con `--navegador`, además desde el popup). No es parte de ninguna suite: depende de la red.

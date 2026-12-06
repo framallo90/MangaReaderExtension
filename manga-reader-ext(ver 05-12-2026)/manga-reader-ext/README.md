@@ -1,4 +1,4 @@
-# 📖 Manga Reader v2.11.4 — Guardar capítulos, de a uno o varios seguidos
+# 📖 Manga Reader v2.11.5 — Guardar capítulos, de a uno o varios seguidos
 
 Guarda capítulos de manga como PDF, CBZ y/o imágenes sueltas, sin las páginas de publicidad, con nombre y carpetas automáticos.
 
@@ -55,6 +55,7 @@ Cada capítulo se abre solo en una pestaña al lado, se guarda con el mismo filt
 
 - Los que ya guardaste figuran con **✔ guardado** y se saltean.
 - Al final dice cuántos salieron y, de los que no, por qué. Un capítulo al que le faltó una página se guarda igual pero no queda anotado como guardado: volvé a pedirlo.
+- Si la lista de capítulos del sitio es un desplegable que dice "Cargando…" hasta que alguien lo toca (como en one-piece-fans2.com), el diálogo lo despierta solo al abrirse: un clic que no elige nada ni cambia de página. Mientras se llena, la lista puede tardar unos segundos en mostrar todos.
 - Si 3 capítulos seguidos salen "sin páginas", el lote **para solo** en vez de seguir abriendo pestañas. Si pasó al principio, abrí **Dirección y nombre de los capítulos** y revisá que la dirección sea la de un capítulo, con `{n}` donde va el número. Si la dirección está bien, probá tildar **Abrir cada capítulo a la vista**.
 - Si la dirección del capítulo termina en un archivo sin el número al final (`…-104-espanol.html`) y la página no tiene links a los capítulos, el diálogo avisa que no encontró los otros y deja la dirección vacía, en vez de inventar una.
 - En sitios donde la dirección no lleva el número sino un código (MANGA Plus: `/viewer/2010289` es el capítulo 104), el diálogo lo avisa y deja la dirección vacía: no hay forma de adivinar la de los otros capítulos.
