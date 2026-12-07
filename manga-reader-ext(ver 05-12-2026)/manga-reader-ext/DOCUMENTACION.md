@@ -21,7 +21,7 @@
 13. [Cómo modificarla](#13-cómo-modificarla)
 14. [Solución de problemas](#14-solución-de-problemas)
 15. [Historial de versiones](#15-historial-de-versiones)
-16. [La galería del sitio, en el programa (0.11.0)](#16-la-galería-del-sitio-en-el-programa-0110)
+16. [La galería del sitio, en el programa (0.11.0)](#16-la-galería-del-sitio-en-el-programa-0110), y lo que siguió en el programa (de la 16.11 en adelante; la 0.12.0, fase 1, no perder trabajo, en la [16.16](#1616-la-0120-fase-1-no-perder-trabajo-07-12-2026))
 
 ---
 
@@ -1229,6 +1229,31 @@ Lo de la 0.11.4 (un pedido que llega con la ventana cerrada, cortar mientras bus
 
 **El paquete del clon contra el de la primera vuelta** (22:08:12, archivo por archivo): con los finales de línea normalizados, los 20 son iguales; byte a byte, 2. La diferencia son los CRLF, como en la 0.11.3: el clon sacó todo de git con CRLF (`core.autocrlf=true`: 8.134 en el paquete) y la copia de trabajo del repositorio tiene casi todo en LF (1.350).
 
+### Programa 0.12.0, fase 1: instalado en otra carpeta, sobre lo commiteado (07-12-2026)
+
+Lo de la fase 1 (no perder trabajo) está en la [sección 16.16](#1616-la-0120-fase-1-no-perder-trabajo-07-12-2026), y el identificador de avisos aparte, en la [16.17](#1617-el-identificador-de-avisos-aparte-para-el-programa-de-desarrollo-07-12-2026). Acá, la instalación. El código, en `a95e816`; la carpeta de trabajo, sin cambios fuera de los `.md` (antes, durante y después); nada del programa instalado antes ni nada suyo en Windows ("estado limpio"). La carpeta de instalación, `…\scratchpad\inst\MangaReaderF1`, sin espacios por lo de NSIS (sección "Programa 0.11.4"). Todo, de un tirón, con un script que corre cada paso con su hora.
+
+| Hora | Qué | Resultado |
+|---|---|---|
+| 08:49:05 | Estado antes | HEAD `a95e816`, nada sin commitear fuera de los `.md`; ni carpeta, ni clave, ni accesos directos; `limpiar-avisos.ps1 -Mirar`: "estado limpio"; los avisos de Windows, `Unrestricted` |
+| 08:49:09 a 08:50:35 | Los avisos del de desarrollo (`npm run avisos`), sin limpiar después | **4 de 4**. Queda su `Electron.lnk` en el menú Inicio, como el 05-12 |
+| 08:50:35 a 08:51:17 | `npm run instalador` | `dist/Manga-Reader-Instalador-0.12.0.exe`, 121.383.804 bytes (116 MB), SHA-256 `e6e0bd5b480586b3168ee22d33f17d4f9a1c917333c6e4cf43d0ea6563ad6989`. Después, la carpeta de trabajo seguía igual |
+| 08:51:18 | El paquete contra el commit (`@electron/asar` y el SHA-256 de cada archivo contra `git cat-file blob a95e816:programa/<archivo>`) | 23 archivos: los 16 de `src/` (`src/main.js`, 131.432 bytes, entre ellos; los tres nuevos también) iguales byte a byte; los 6 de `generado/`, iguales a lo que `generar.js` acababa de sacar de la extensión 2.11.5; `package.json` con el mismo nombre, versión, `main` y descripción |
+| 08:51:18 a 08:51:30 | Instalación en silencio en otra carpeta (`/currentuser /S /D=…`) | Código 0. La carpeta, la clave de desinstalación "Manga Reader 0.12.0", y `Manga Reader.lnk` en el menú Inicio y en el escritorio. En `%LOCALAPPDATA%\Programs` no se instaló nada |
+| 08:51:30 | `"Manga Reader.exe" --humo` | "HUMO OK · interfaz: object · 64 botones · armador: function · núcleo: manga-reader-ext(ver 05-12-2026)". Con `--humo` (y con `--prueba`) no corre el barrido del crudo |
+| 08:51:33 a 08:52:59 | Los avisos del instalado, con el `Electron.lnk` del de desarrollo puesto (`--prueba --avisos --pruebas=…`; antes, `prender-pantalla.ps1`) | **4 de 4** (el 05-12, en este mismo caso, 1 de 4) |
+| 08:52:59 a 08:54:53 | `node tests/seccion.js trabajo --ejecutable=…` | **36 de 36**: la sección de no perder trabajo, "sin errores en la consola" y el pedido que llega con la ventana cerrada |
+| 08:54:53 a 08:55:27 | `seccion.js cortar` | **7 de 7** |
+| 08:55:27 a 09:00:29 | `seccion.js` (la galería) | **54 de 54** |
+| 09:00:29 a 09:01:31 | `EJECUTABLE=… node tests/suspender.js` | **7 de 7** |
+| 09:01:33 a 09:03:00 | Los avisos del de desarrollo, con el instalado puesto | **4 de 4** |
+| 09:03:00 | El paquete instalado contra el de `dist` | Los 23 archivos, iguales byte a byte, y el `app.asar` entero igual |
+| 09:03:00 a 09:03:16 | Desinstalar (`"…\MangaReaderF1\Uninstall Manga Reader.exe" /currentuser /S`) | Código 0. Se fueron la carpeta, la clave y los dos accesos directos |
+| 09:03:16 a 09:03:19 | `tests/limpiar-avisos.ps1 -Ejecutable "<el instalado>|<el de desarrollo>"` y `-Mirar` | Borró el `Electron.lnk`, las dos claves CLSID de los botones y el ajuste de avisos de los dos identificadores. "NADA DEL PROGRAMA: estado limpio" |
+| 09:03:19 | Estado al final | HEAD `a95e816`, nada sin commitear fuera de los `.md` |
+
+En la sección de cortar, el proceso principal vuelve a anotar dos veces "Error occurred in handler for 'armador:guardar': Error: El trabajo se cortó": es el armador del intento que se cortó a propósito, que todavía quería guardar. Pasa igual desde la 0.10.4 (las corridas de la fase 0 tienen las mismas dos), y la comprobación de esa sección ("sin errores en la consola") mira la consola de la interfaz, no la del proceso principal.
+
 ### Lote largo (`node tests/lote_largo.js`)
 
 Una serie de prueba servida en esta máquina, con la cantidad de capítulos que se pida, para ver si el lote aguanta más de unos minutos. No es parte de `e2e.js` porque tarda.
@@ -1280,7 +1305,13 @@ El 22-11-2026, con la 2.8.4 y con ventana (pestañas en segundo plano como en el
   - **Instalar con el asistente.** La instalación fue en silencio (`/S`), para el usuario actual y en la carpeta de siempre; elegir otra carpeta o instalar para todos los usuarios no se probó. El instalador sigue sin firma. Con la 0.11.2 (26-11-2026) tampoco: también se instaló en silencio. Ni con la 0.11.3 (05-12-2026). **Otra carpeta, sí desde la 0.11.4** (05-12-2026: en silencio con `/D=`, dos veces; sección 11, "Programa 0.11.4"). **Para todos los usuarios, no:** pide permisos de administrador (la confirmación de Windows), y desde las pruebas no se puede aceptar. Tampoco se probó el asistente con sus pantallas.
   - ~~**Cortar un intento mientras busca las páginas**~~: tiene su comprobación desde la 0.11.4 (05-12-2026, sección 16.14), con la página abierta y sus imágenes retenidas. Sin la línea que hace fallar el pedido cuando se cierra la ventana, esa comprobación se queda colgada y las otras cuatro de cortar pasan igual. Cancelar y Reintentar se siguen probando llamando a su manejador, no con un clic en la ventana.
   - **`MR_PROXY` con el programa ya abierto, entre uno instalado y uno abierto con `npm start`:** la prueba usa dos del mismo.
-  - **El de desarrollo y el instalado en la misma máquina: los botones del aviso van a parar a uno solo** (visto el 05-12-2026, en la segunda vuelta de la 0.11.4; viene de la 0.10.4, cuando se sumaron los botones). Los dos usan el mismo identificador de avisos (`ar.mangareader.programa`). La prueba de avisos del de desarrollo dejó `Electron.lnk` en el menú Inicio, con ese identificador y apuntando a su `electron.exe`; después, con el instalado, el primer aviso salió y se apretó, pero los clics no le llegaron: Windows abrió el `electron.exe` de desarrollo sin programa (una ventana "Electron" vacía) y el reintento nunca salió (1 de 4). Con Windows limpio antes (`limpiar-avisos.ps1`), el mismo instalado dio 4 de 4 (sección 11, "Programa 0.11.4"). Le pasa a quien usa `npm start` y el instalado en la misma máquina; el orden al revés (primero el instalado, después `npm start`) no se probó. **Arreglo propuesto:** un identificador distinto cuando el programa no está empaquetado (`app.isPackaged`), y que `limpiar-avisos.ps1` borre los dos. Mientras tanto, `npm run avisos:limpiar` después de usar el de desarrollo, y siempre antes de probar los avisos del instalado.
+  - ~~**El de desarrollo y el instalado en la misma máquina: los botones del aviso van a parar a uno solo**~~ (**resuelto el 07-12-2026**, 16.17: desde `00a0000` el de desarrollo usa `ar.mangareader.programa.desarrollo` y `limpiar-avisos.ps1` borra los dos; con el `Electron.lnk` del de desarrollo puesto, los avisos del instalado dieron 4 de 4, y al revés también. Lo que sigue es lo que pasaba hasta la 0.11.4.) (Visto el 05-12-2026, en la segunda vuelta de la 0.11.4; viene de la 0.10.4, cuando se sumaron los botones). Los dos usan el mismo identificador de avisos (`ar.mangareader.programa`). La prueba de avisos del de desarrollo dejó `Electron.lnk` en el menú Inicio, con ese identificador y apuntando a su `electron.exe`; después, con el instalado, el primer aviso salió y se apretó, pero los clics no le llegaron: Windows abrió el `electron.exe` de desarrollo sin programa (una ventana "Electron" vacía) y el reintento nunca salió (1 de 4). Con Windows limpio antes (`limpiar-avisos.ps1`), el mismo instalado dio 4 de 4 (sección 11, "Programa 0.11.4"). Le pasa a quien usa `npm start` y el instalado en la misma máquina; el orden al revés (primero el instalado, después `npm start`) no se probó. **Arreglo propuesto:** un identificador distinto cuando el programa no está empaquetado (`app.isPackaged`), y que `limpiar-avisos.ps1` borre los dos. Mientras tanto, `npm run avisos:limpiar` después de usar el de desarrollo, y siempre antes de probar los avisos del instalado.
+
+- **De la 0.12.0, fase 1 (el programa: no perder trabajo, 16.16):**
+  - **Un corte de red y un disco lleno de verdad.** La red se corta en el sitio de prueba (cierra la conexión desde la página 6) y el espacio libre se simula desde la prueba; contra un sitio real no se cortó la red ni se llenó un disco. Sin simular, toda la suite mide el disco de verdad con `fs.statfs`.
+  - **El aviso de Windows de la pausa por espacio** no se vio en pantalla: en las pruebas los avisos no se muestran, y la prueba de avisos (`--avisos`) cubre solo el de fin de cola.
+  - **El total de páginas que declara el sitio** no se usa todavía (es la fase 2): un capítulo al que la página le muestra menos páginas sin avisar sale como entero.
+  - **Verificar en Google Drive** baja el archivo entero la primera vez (después se recuerda); no se midió cuánto tarda con una colección grande.
 
 - **De la galería del programa (0.11.0 a 0.11.3):** lo que cada versión dejó y cómo se cerró está en 16.10, 16.11, 16.12 y 16.13. Al 05-12-2026:
   - ~~La galería con decenas de miles de títulos en pantalla, una corrida real con el tope de fábrica, "Seguir desde donde quedó" y "Buscar lo nuevo" contra un sitio real~~: la 0.11.1 (16.11).
@@ -1876,7 +1907,7 @@ Al terminar, el programa no quedó instalado (ni en la carpeta de siempre ni en 
 
 - **Instalar para todos los usuarios,** y el asistente con sus pantallas: pide permisos de administrador (la confirmación de Windows), que desde las pruebas no se puede aceptar.
 - **La suspensión y el apagado de Windows de verdad** (16.13), **un 429 o un 503 que mande un sitio por su cuenta,** y **una corrida de horas de verdad contra un sitio real** (16.12).
-- **El programa de desarrollo y el instalado en la misma máquina:** usan el mismo identificador de avisos, y en la segunda vuelta los botones del aviso del instalado fueron a parar al de desarrollo (sección 11, "No probado", "De la 0.10.4 (el programa)"). Arreglo propuesto: un identificador distinto para el de desarrollo.
+- ~~**El programa de desarrollo y el instalado en la misma máquina:** usan el mismo identificador de avisos, y en la segunda vuelta los botones del aviso del instalado fueron a parar al de desarrollo (sección 11, "No probado", "De la 0.10.4 (el programa)"). Arreglo propuesto: un identificador distinto para el de desarrollo.~~ Resuelto el 07-12-2026: el de desarrollo tiene su propio identificador, y en el mismo caso el instalado dio 4 de 4 ([16.17](#1617-el-identificador-de-avisos-aparte-para-el-programa-de-desarrollo-07-12-2026)).
 
 ### 16.15 La 0.12.0, fase 0: los finales de línea (06-12-2026)
 
@@ -1930,3 +1961,105 @@ La 0.12.0 del programa viene por fases; la extensión pasa a la 2.11.6 con la fa
 - **Un archivo nuevo escrito en LF** queda en LF: algunas herramientas de edición crean los archivos así, y git ya no lo arregla (eso es justamente `-text`). Hay que pasarlo a CRLF antes de commitearlo; `correr.sh` lo avisa.
 - **Las versiones viejas de la extensión** cambiaron sus finales de línea (no su contenido): la regla de no tocarlas es por su código, que sigue igual.
 - **Un bash que no sea el de Git para Windows** (Linux, WSL) no lee un `.sh` en CRLF (`$'\r': command not found`): para correr `correr.sh` en otra máquina hace falta el bash de Git o pasarlo antes a LF.
+
+### 16.16 La 0.12.0, fase 1: no perder trabajo (07-12-2026)
+
+Que un capítulo cortado, roto o con páginas de menos no pase por bajado, y que lo que ya llegó no se vuelva a pedir. Horas de Argentina, Windows 11 (10.0.26300), Electron 45.4.1. Sin dependencias nuevas. El código está en `a95e816`. `npm run prueba` quedó en **381 comprobaciones** (eran 313).
+
+**Qué pasaba.**
+
+- **Saltear miraba solo el nombre.** Si había un archivo con el nombre del capítulo, o cualquiera con su número en la carpeta de la serie, contaba como bajado: un CBZ cortado por un corte de luz, uno dañado o uno con páginas de menos se salteaba para siempre.
+- **Lo que salía con páginas de menos tenía el mismo nombre que uno entero.** La cola decía "incompleto", pero en la carpeta no había forma de distinguirlo, y no quedaba en el registro.
+- **Lo escrito no se volvía a leer:** un archivo que quedaba distinto de lo que se armó (un disco que falla, una escritura cortada) pasaba por bueno.
+- **Reintentar empezaba de cero:** borraba lo escrito y volvía a pedir todas las páginas, también las que ya habían llegado bien.
+- **No se medía el espacio libre:** un disco lleno daba un error de escritura en medio de un capítulo.
+
+**Qué quedó.**
+
+1. **Contar → escribir → verificar → nombres y crudo**, en ese orden, en cada capítulo (`bajar`, en `src/main.js`):
+   - **Contar:** las páginas que tendría que tener son las elegidas a mano o, si no, las juntadas más las que la página no llegó a cargar. Si el sitio declara un total, se usa (`r.total`); eso lo trae la fase 2.
+   - **Verificar:** cada archivo se vuelve a leer del disco y tiene que dar el mismo SHA-1 que lo que armó el armador; además, el CBZ con el CRC de cada entrada, el PDF con su índice y su cantidad de páginas, y la carpeta de imágenes con la cabecera de cada una. Mientras tanto la cola dice "verificando lo escrito…".
+   - **Recién después** se ponen los nombres finales y se borra el crudo. Si la verificación falla, el archivo queda con " (incompleto)", el crudo se conserva y la cola dice qué pasó ("la verificación falló: Roto 0007.cbz no quedó igual a lo que se armó").
+2. **" (incompleto)" en el nombre**, puesto de fábrica (se apaga en Ajustes): lo que sale con páginas de menos, o sin pasar la verificación, se llama `Serie 0012 (incompleto).cbz`, con el sufijo antes de la extensión. Saltear lo reconoce como ese capítulo pero no lo da por bajado, y cuando se completa se renombra sin el sufijo. Con el sufijo apagado queda con su nombre, anotado como incompleto en el registro, y saltear tampoco lo da por bajado.
+3. **El crudo** (`src/crudo.js`): cada página que llega bien se guarda en `cache/<sitio>/<serie>/<capítulo>/` de la carpeta de datos antes de seguir (lo hace `armador_antes.js`, que envuelve el `fetch` del armador). Un reintento, un corte de red o una pausa por espacio no vuelven a pedir lo que ya está ahí, y la cola lo dice ("6 páginas · 5 ya estaban bajadas"). Se borra cuando el capítulo sale entero y verificado; si no, se conserva. **Al abrir el programa** se borra el crudo que no se usa hace más de 30 días, salvo el de un capítulo en la cola o incompleto; la cola no arranca hasta que termina ese barrido, así que nunca corre en medio de una descarga. En las pruebas, el crudo va a una carpeta temporal.
+4. **Saltear lee el archivo entero** (`src/integridad.js`, sin dependencias): el CBZ con el CRC de cada entrada, el PDF con su índice, la carpeta con la cabecera de cada imagen y, si el archivo lo escribió el programa, con las páginas que anotó el registro. Uno roto, corto o marcado no cuenta. Va formato por formato: si el CBZ está entero y el PDF roto, se baja solo el PDF. Lo que no sabe revisar (un CBR, un ZIP64, entradas cifradas) cuenta como que está. Lo ya verificado queda en `verificados.json` de la carpeta de datos (`src/verificados.js`), con su tamaño y su fecha: mientras no cambien, no se vuelve a leer (en Google Drive, leer un archivo es bajarlo entero). Se escribe un rato después del último cambio y al cerrar, al suspenderse la máquina y al apagarse Windows; en las pruebas no se lee ni se escribe.
+5. **Revisar carpeta**, en la barra de "lo que ya está" de una serie y en cada serie del Historial: lee cada archivo de la serie (en la carpeta de descargas, en tu colección y en las carpetas atadas a mano) y lista los rotos, cortos e incompletos, con **Bajar lo que falta** (de a uno o todos) y **Marcar incompleto**. **Revisar todo de nuevo** lee también lo ya verificado que no cambió. Se puede cancelar en el medio.
+6. **Bajar lo que falta** (una reparación): vuelve a abrir el capítulo (con la dirección del registro o la del `ComicInfo.xml` del CBZ), pone en el crudo las páginas que el archivo ya tiene enteras, baja el resto, escribe el nuevo con un nombre de paso (" (reparando)"), lo verifica y recién ahí reemplaza al viejo, en su misma carpeta y con su mismo nombre (sin el sufijo si salió entero); el viejo va a la papelera de Windows. Si el nuevo tampoco sale entero, el viejo se saca solo si no tiene más páginas que el nuevo. Las páginas del archivo viejo se reusan solo si se sabe cuál es cada una: lo escribió el programa, desde esa misma dirección, el capítulo sigue teniendo las mismas páginas y se sabe cuáles le faltaban. No se reusan las de un PDF (sus imágenes no siempre son las originales) ni las de uno marcado incompleto a mano.
+7. **Al bajar con saltear**, un archivo roto con el nombre del capítulo, o marcado " (incompleto)", se reemplaza de la misma forma. Uno roto con otro nombre (en tu colección, por ejemplo) no se toca: el nuevo queda en la carpeta de descargas.
+8. **El espacio libre** (`fs.statfs`), en la carpeta de destino y en la de datos (la del crudo), al empezar cada capítulo y cada 10 páginas. Con menos del mínimo (500 MB de fábrica; se cambia en Ajustes, y con 0 no se mide), la cola queda **en pausa**: el capítulo en curso se corta ahí y su renglón dice "pausado por espacio · quedan … libres en D:\ (el mínimo es 500 MB) · corté en la página 10 de 30: lo bajado quedó guardado y no se vuelve a pedir". Arriba de la cola aparecen **Seguir** (vuelve a medir: si alcanza, sigue donde quedó) y **Seguir igual** (no mide hasta que se vacíe la cola). Lo que se encola con poco espacio queda en la cola, en pausa y con el aviso. Con el programa fuera de la vista, además, un aviso de Windows y el ícono titilando. Cancelar levanta la pausa.
+9. **Ajustes**, un apartado del panel Guardar: el sufijo, el mínimo de espacio libre y el crudo, con su tamaño y **Borrar el crudo** (que tampoco toca el de lo que está en la cola o quedó incompleto).
+10. **Cancelar y Reintentar.** Cancelar no corta un capítulo que ya está verificando lo escrito: ya no le falta nada por bajar, y cortarlo ahí dejaría archivos con el nombre de paso. Reintentar, con saltear o en una reparación, ya no borra lo escrito: el intento nuevo lo mira por dentro, se queda con lo entero y reemplaza lo incompleto recién cuando lo nuevo sale verificado. Sin saltear borra como antes. En los dos casos, lo ya bajado sale del crudo.
+11. **El registro anota también lo incompleto:** cada entrada suma `esperadas`, `faltan`, `incompleto` y `archivos` (por formato: la ruta, las páginas, si salió incompleto y cuáles le faltaron). En la lista de capítulos, lo incompleto cuenta como que falta ("Con páginas de menos: 1 (cuenta como que falta)"), y no entra en "ya lo bajaste".
+
+**Con qué se comprobó.**
+
+- **`tests/integridad.js`** (Node, 33 comprobaciones; corre dentro de `npm run prueba` y también sola, con `node -e "require('./tests/integridad').solo()"` desde `programa/`): ZIP, CBZ y PDF armados a mano, sanos y estropeados de cada forma (un byte cambiado, cortados, sin el final, una fila del índice corrida, un `startxref` que no lleva al índice, una página de error en lugar de un PDF, un ZIP64, entradas cifradas, un CBR); la carpeta de imágenes con un salto en la numeración y con una dañada; lo ya verificado (no se vuelve a leer si no cambió, sí si cambió el tamaño o la fecha, y con "de nuevo"; se recuerda entre una apertura y otra); el crudo (guardar, leer, contar, lo que ocupa, el barrido que respeta lo protegido, y que fuera de su carpeta no lee ni escribe).
+- **La sección "(0.12.0) No perder trabajo" de `prueba.js`** (34 comprobaciones; sola, `node tests/seccion.js trabajo`: 36 con lo de la interfaz y el final, en 1 min 54 s), contra capítulos del sitio de prueba que cuentan cada pedido del armador (`/leer/np-<caso>-N/`). Las cinco del plan:
+  1. **A un capítulo de 6 le falta una página** (la 4.ª le da 404 al armador), en PDF y CBZ: los dos salen con " (incompleto)"; el registro lo anota con la que falta, la lista no lo da por tenido y el historial lo cuenta; quedan 5 en el crudo. Al reintentar con el sitio sano, el armador pide solo la 4.ª, los dos salen enteros y sin el sufijo, y el crudo se borra.
+  2. **Un CBZ de 10 cortado a mano** (sin el 40 % del final): "Revisar carpeta" lo da por roto, dice cuántas páginas quedaron enteras y de dónde se bajó; "Bajar lo que falta" pide solo las que no estaban enteras y lo deja entero, con el mismo nombre y en el mismo lugar; una segunda revisión no lo vuelve a leer, y "Revisar todo de nuevo" sí.
+  3. **Se corta la conexión** en las últimas 5 de 10 páginas: queda incompleto, y lo que llegó, en el crudo; al reintentar con la red de vuelta, de la 1 a la 5 ningún pedido, y sale entero.
+  4. **El espacio** (los MB libres se simulan desde la prueba; sin simular, toda la suite mide el disco de verdad): lo que se encola con 100 MB libres queda en pausa sin pedirle nada al sitio; "Seguir" sin espacio sigue en pausa, y con espacio lo baja. Un capítulo de 30 se corta en la página 10 y, al seguir, de la 1 a la 10 no se vuelven a pedir. "Seguir igual" baja con poco espacio, y cuando la cola se vacía se vuelve a medir.
+  5. **Saltear con cuatro archivos:** el entero se saltea; uno roto con su nombre, uno entero pero marcado " (incompleto)" y uno roto con otro nombre, no. Los dos primeros quedan reemplazados por los nuevos; el de otro nombre no se toca.
+
+  Y además: **la verificación que falla** (un byte del CBZ cambiado en el disco justo después de escribirlo: queda con el sufijo, así en el registro y con su crudo; al reintentar sale entero sin pedirle nada al sitio); el sufijo apagado; "Marcar incompleto" (saltear lo baja entero, sin reusar sus páginas, y le saca el sufijo); el barrido de los 30 días y "Borrar el crudo"; el mínimo de espacio (lo que no es un número queda en 500, también el cuadro vacío; tope de un millón; con 0 no se mide); y la interfaz: Ajustes en el panel Guardar, la pausa con sus dos botones, y "Revisar carpeta" desde el Historial, con "Bajar lo que falta" desde el panel.
+- **En "Lo que ya está",** los archivos de prueba pasaron a ser un PDF, un CBZ y una imagen de verdad (antes eran una "x"): saltear ahora los lee por dentro. Y el botón "Revisar carpeta" en la barra.
+- **Mutantes:** cinco cambios de una línea, cada uno apaga una parte, con la sección corrida contra cada uno (un script aparte, que no quedó en el repositorio, cambia la línea, corre `seccion.js trabajo` y devuelve el archivo comprobando que quede igual byte a byte). Los cinco fallan:
+
+| Lo que se apaga | Dónde | Resultado |
+|---|---|---|
+| El crudo: el armador nunca lee lo ya bajado | `armador_antes.js` | 7 fallas (1 min 55 s): cada reintento y cada reparación vuelven a pedir todas las páginas ("pedidas de nuevo: 1,2,3,4,5,6") |
+| Saltear lee el archivo (queda mirando solo el nombre) | `queFalta` | 2 fallas (1 min 54 s): el `Roto 0002.cbz` cortado sale "ya estaba" y queda roto |
+| Contar (todo sale como entero) | `bajar` | la prueba se corta en la primera (5 s): al PDF que le falta una página no le pone " (incompleto)" |
+| Medir el espacio | `faltaEspacio` | 2 fallas y la prueba se corta (1 min 23 s): con 100 MB libres baja igual ("No llegó: la pausa por espacio") |
+| Verificar lo escrito | `verificar` | 4 fallas (1 min 50 s): el CBZ con un byte cambiado sale "listo" y se borra su crudo; además, lo verificado deja de anotarse y la revisión siguiente lo vuelve a leer |
+
+- **Las suites, sobre lo commiteado (`a95e816`):**
+
+| Prueba | Resultado | Tiempo |
+|---|---|---|
+| `bash tests/correr.sh` (empieza por "Finales de línea OK") | 602 de 602 | 10 s |
+| `npm run prueba` | **381 de 381**: las 313 de antes, 33 en Node, 34 de la sección nueva y 1 en "Lo que ya está" | 14 min 23 s |
+| `npm run instalador`, desde `a95e816` (la carpeta de trabajo sin nada sin commitear fuera de los `.md`, antes y después) | armado: 116 MB, SHA-256 `e6e0bd5b480586b3…` | 42 s |
+| El paquete contra el commit | los 16 archivos de `src/`, iguales byte a byte (ninguno "igual salvo los finales de línea"); los 6 de `generado/`, iguales a lo que `generar.js` acababa de sacar de la extensión | — |
+| Instalado en otra carpeta (`/currentuser /S /D=…`) y `--humo` | código 0, "Manga Reader 0.12.0"; HUMO OK, con 64 botones (eran 57: los 7 nuevos de Ajustes, la pausa y Revisar carpeta) | 12 s + 1 s |
+| Sobre el instalado: `tests/seccion.js` trabajo · cortar · galería | **36 · 7 · 54**, todas | 1 min 54 s · 34 s · 5 min 1 s |
+| Sobre el instalado: `suspender.js` (la fase tocó lo que pasa al suspenderse y al apagarse Windows: ahora se escribe también lo verificado) | **7 de 7** | 1 min 2 s |
+| Los avisos con sus botones apretados de verdad: el de desarrollo, el instalado y otra vez el de desarrollo, sin limpiar entre una y otra (16.17) | **4 · 4 · 4** | 1 min 26 s · 1 min 26 s · 1 min 27 s |
+| El paquete instalado contra el de `dist` | 23 de 23 iguales byte a byte, y el `app.asar` entero igual | — |
+| Desinstalado, `limpiar-avisos.ps1` con los dos ejecutables y `-Mirar` | "NADA DEL PROGRAMA: estado limpio": sin carpeta, clave de desinstalación, menú Inicio, escritorio ni `Electron.lnk` | 16 s + 3 s |
+
+El detalle, hora por hora, en la sección 11 ("Programa 0.12.0, fase 1"). Las pruebas de la extensión en el navegador no se corrieron: la fase no tocó la extensión.
+
+**Lo que sigue abierto.**
+
+- **El total que declara el sitio:** hoy se cuentan las páginas juntadas más las que la página no llegó a cargar. Si el sitio dice "30 páginas" y la página muestra 25 sin avisar, sale como entero. Es la fase 2.
+- **En Google Drive, verificar un archivo es bajarlo entero** la primera vez (lo verificado se recuerda mientras no cambie).
+- **Un PDF incompleto no reusa sus páginas:** se completa con lo que haya en el crudo, y lo demás se vuelve a pedir.
+- **No se probó contra un sitio real con la red cortada ni con un disco lleno de verdad:** la red se corta en el sitio de prueba y el espacio se simula.
+- **El aviso de Windows de la pausa por espacio** no se vio en pantalla: en las pruebas los avisos no se muestran, y `--avisos` prueba solo el de fin de cola.
+
+### 16.17 El identificador de avisos aparte para el programa de desarrollo (07-12-2026)
+
+Lo que la segunda vuelta de la 0.11.4 dejó abierto (16.14), en su propio commit (`00a0000`).
+
+**Qué pasaba.** El programa de desarrollo (`npm start`) y el instalado usaban el mismo identificador de avisos de Windows (`ar.mangareader.programa`). La prueba de avisos del de desarrollo deja en el menú Inicio un `Electron.lnk` con ese identificador, que apunta a su `electron.exe`; con dos accesos directos del mismo identificador, Windows le mandaba al de desarrollo los clics del aviso del instalado. El 05-12-2026 la prueba de avisos del instalado dio 1 de 4 por eso, y con Windows limpio antes, 4 de 4 (sección 11, "Programa 0.11.4").
+
+**Qué quedó.**
+
+- El de desarrollo usa `ar.mangareader.programa.desarrollo` cuando no está empaquetado (`app.isPackaged`); el instalado conserva `ar.mangareader.programa`, que es el `appId` del instalador. A quien ya lo tenía instalado no le cambia nada.
+- `tests/limpiar-avisos.ps1` borra lo de los dos identificadores: los accesos directos, las claves de los botones, el ajuste de avisos de cada uno y lo que haya quedado en el centro de notificaciones.
+- La prueba de avisos dice al arrancar con qué identificador corre, y limpia el centro de notificaciones con ese.
+
+**Con qué se comprobó** (sobre lo commiteado, `a95e816`, que lleva `00a0000`; "No molestar" apagado, `Unrestricted`, y la pantalla prendida antes de cada prueba con `prender-pantalla.ps1`):
+
+| Hora | Qué | Resultado |
+|---|---|---|
+| 06-12, 23:42 a 23:46 | `npm run avisos` (el de desarrollo, con `00a0000`), con "No molestar" puesto (`AlarmsOnly`) | **0 de 4:** Windows no mostró ningún aviso ("NO APARECIÓ el aviso"). Era la configuración de Windows, no el programa: no se tocó, y se esperó a que se apagara sola |
+| 07-12, 08:30 | El modo de los avisos (`ToastNotificationManager.GetDefault().NotificationMode`) | `Unrestricted` |
+| 08:32:38 a 08:34:05 | `npm run avisos` (el de desarrollo), desde cero | **4 de 4**, con `ar.mangareader.programa.desarrollo` ("acceso directo creado al arrancar: Electron.lnk"). Después, `npm run avisos:limpiar` borró ese acceso directo, la clave de los botones y el ajuste de ese identificador; `-Mirar`: "estado limpio" |
+| 08:49:09 a 08:50:35 | Otra vez, **sin limpiar después**: queda su `Electron.lnk` | **4 de 4** |
+| 08:51:33 a 08:52:59 | El instalado (en otra carpeta), con ese `Electron.lnk` puesto: el caso que el 05-12 dio 1 de 4 | **4 de 4**, con `ar.mangareader.programa` ("el acceso directo ya estaba: Manga Reader.lnk"): el reintento salió al minuto del 503 y se guardó, "Limpiar terminados" vació la lista y "Abrir carpeta" abrió el Explorador |
+| 09:01:33 a 09:03:00 | Al revés: el de desarrollo, con el instalado puesto | **4 de 4** ("el acceso directo ya estaba: Electron.lnk") |
+| 09:03:00 a 09:03:19 | Desinstalado, `limpiar-avisos.ps1` con los dos ejecutables y `-Mirar` | Borró 5 cosas: el `Electron.lnk`, las dos claves de los botones y el ajuste de avisos de cada identificador. "Estado limpio" |
+
+**Lo que sigue abierto.** Un acceso directo del de desarrollo que haya quedado de antes de la 0.12.0, con el identificador viejo, todavía puede recibir los clics del instalado: `npm run avisos:limpiar` lo borra. En esta máquina no quedaba ninguno: antes de empezar, `limpiar-avisos.ps1 -Mirar` dio "estado limpio".

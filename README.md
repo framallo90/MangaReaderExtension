@@ -5,7 +5,7 @@ Dos herramientas para guardar capítulos de manga y cómics como **PDF**, **CBZ*
 | | Qué es | Versión | Dónde está |
 |---|---|---|---|
 | 🧩 **La extensión** | Se usa desde Chrome, sobre la página que tenés abierta | 2.11.5 | `manga-reader-ext(ver 05-12-2026)/manga-reader-ext` |
-| 🖥 **El programa** | Aplicación de escritorio: pegás una dirección y explorás lo que hay | 0.11.4 | `programa/` |
+| 🖥 **El programa** | Aplicación de escritorio: pegás una dirección y explorás lo que hay | 0.12.0 | `programa/` |
 
 Funcionan por separado y comparten el mismo código para detectar páginas, armar nombres y generar los archivos. Son de uso personal, están en español y todo corre en tu máquina, sin servidor.
 
@@ -200,12 +200,14 @@ Aplicación de escritorio para Windows, hecha con Electron y JavaScript plano. H
 | 📑 **Listados largos** | Baja hasta el final para ver lo que la página carga de a poco. "Traer más páginas" suma las 10 siguientes y "Traer todas" sigue hasta el final |
 | 📚 **Volúmenes y sagas** | Si la página separa los capítulos en volúmenes o sagas, aparecen agrupados y se tilda el grupo entero |
 | 🧹 **Revisar páginas** | En un capítulo, muestra todas sus imágenes con lo que tomó por publicidad apagado y el motivo. Un toque pone o saca cada una |
-| ✔ **Lo que ya tenés** | Marca en la lista los capítulos que ya están en la carpeta, dice cuáles faltan y los tilda. Los reconoce aunque estén con otro nombre |
+| ✔ **Lo que ya tenés** | Marca en la lista los capítulos que ya están en la carpeta, dice cuáles faltan y los tilda. Los reconoce aunque estén con otro nombre. Lo que quedó con páginas de menos cuenta como que falta |
+| 🩺 **Revisar carpeta** | Lee por dentro los archivos de una serie (también los de tu colección) y lista los rotos, los cortos y los incompletos. "Bajar lo que falta" pide solo las páginas que les faltan y reemplaza el archivo, con el mismo nombre y en el mismo lugar, cuando el nuevo sale entero |
+| 🛟 **No perder trabajo** | Cuenta las páginas de cada capítulo antes de escribirlo y relee el archivo escrito. Lo que sale con páginas de menos lleva "(incompleto)" en el nombre y no pasa por bajado. Lo que ya llegó queda guardado: un corte de red, un reintento o una pausa no lo vuelven a pedir. Con poco espacio en el disco, la cola se pausa sola |
 | 🗂 **Registro e historial** | Anota todo lo que baja. Lo que ya bajaste queda marcado aunque muevas o borres los archivos, y en un catálogo se ve qué títulos ya tenés empezados |
 | 💽 **Tu colección** | Otras carpetas donde mirar lo que ya tenés, como la de Google Drive de tu máquina. Avisa si alguna no está a la vista, y deja atar a una serie una carpeta que se llama distinto |
 | 📌 **Siguiendo** | Las series que seguís: "Buscar lo nuevo" dice qué capítulos hay que no tenés y los baja de un toque |
-| 📦 **Cola de descargas** | Baja de a un capítulo y muestra en qué anda cada uno. Se cancela (el capítulo en curso se corta en el acto, sin dejar nada a medias), y se reintenta todo lo que falló. Si el sitio pide esperar, frena igual que la extensión. Avisa al terminar con los botones de la ventana (Reintentar, Limpiar, Abrir carpeta) y muestra el avance en la barra de tareas |
-| 📁 **Carpeta a elección** | Guarda donde quieras, y saltea lo que ya está mirando el disco |
+| 📦 **Cola de descargas** | Baja de a un capítulo y muestra en qué anda cada uno. Se cancela (el capítulo en curso se corta en el acto, sin dejar nada a medias), y se reintenta todo lo que falló sin volver a pedir lo que ya había llegado. Si el sitio pide esperar, frena igual que la extensión. Avisa al terminar con los botones de la ventana (Reintentar, Limpiar, Abrir carpeta) y muestra el avance en la barra de tareas |
+| 📁 **Carpeta a elección** | Guarda donde quieras, y saltea lo que ya está mirando el disco: lee cada archivo por dentro, así que uno roto o cortado se vuelve a bajar |
 | 🗂 **Nombres y sagas** | `Serie/Saga/Serie 0012` por defecto. Se cambia con una plantilla (`{serie}/{volumen}/{serie} {numero} - {titulo}`) y se cargan sagas propias |
 | 🔗 **Pegar links** | Igual que en la extensión: una lista de links con el número de cada uno |
 | ⭐ **Favoritos** | Tu lista de sitios, catálogos y series: pegás un link o muchos y quedan guardados; cada uno se analiza con un clic. Se filtran por tipo e idioma |
@@ -266,6 +268,20 @@ Lo que todavía le falta y cómo está armado: [programa/README.md](programa/REA
 # Actualizaciones
 
 Lo más nuevo arriba. El historial completo de la extensión está en la sección 15 de [DOCUMENTACION.md](DOCUMENTACION.md).
+
+### 07-12-2026 · Programa 0.12.0, fase 1: no perder trabajo
+
+Que un capítulo cortado, roto o con páginas de menos no pase por bajado, y que lo que ya llegó no se vuelva a pedir.
+
+- **Cada capítulo se cuenta antes de escribirlo y se relee después:** el CBZ con el control de cada página, el PDF con su índice. Lo que sale con páginas de menos, o no queda igual a lo que se armó, lleva " (incompleto)" en el nombre y queda así en el registro. El sufijo se apaga en Ajustes.
+- **Saltear ya no se fía del nombre:** lee el archivo entero, y uno roto o cortado se vuelve a bajar. Lo que ya revisó no lo vuelve a leer mientras no cambie (en Google Drive, leer es bajar).
+- **Lo que ya llegó no se vuelve a pedir:** queda guardado en la carpeta de datos del programa (el "crudo") hasta que el capítulo sale entero. Un corte de red, Reintentar o una pausa siguen desde ahí, y la cola lo dice: "5 ya estaban bajadas". Al abrir el programa se borra solo el crudo que no se usa hace 30 días, salvo el de lo que está en la cola o quedó incompleto.
+- **Revisar carpeta**, en la lista de capítulos de una serie y en el Historial: lista los archivos rotos, cortos e incompletos, con **Bajar lo que falta** (pide solo lo que no estaba entero y reemplaza el archivo, con el mismo nombre y en el mismo lugar, cuando el nuevo sale verificado; el viejo va a la papelera) y **Marcar incompleto**.
+- **Espacio en disco:** con menos de 500 MB libres (se cambia en Ajustes), la cola se pausa sola, también en medio de un capítulo, sin perder lo bajado. **Seguir** vuelve a medir; **Seguir igual** sigue hasta que termine la cola.
+- **Ajustes**, en el panel Guardar: el sufijo, el espacio mínimo, y el tamaño del crudo con un botón para borrarlo.
+- **Los avisos de Windows del programa de desarrollo** (`npm start`) usan su propio identificador: con el programa instalado en la misma máquina, los botones de su aviso ya no van a parar al de desarrollo.
+- **Probado sobre lo commiteado** (`a95e816`): las 381 comprobaciones del programa (eran 313) y las 602 de Node de la extensión. Las pruebas nuevas se probaron a sí mismas: con cada una de cinco partes apagadas a propósito (el crudo, leer el archivo al saltear, contar, medir el espacio, verificar), fallan. El instalador, armado desde el commit, se instaló en otra carpeta y se probó ahí (no perder trabajo, cortar, la galería y la suspensión). El paquete es igual byte a byte al commit. Los botones del aviso dieron 4 de 4 con el de desarrollo, con el instalado (con el acceso directo del de desarrollo puesto, el caso que antes daba 1 de 4) y al revés. Al final se desinstaló y Windows quedó sin nada del programa.
+- **Sigue abierto:** el total de páginas que declara el sitio (es la fase 2: hoy cuenta las que juntó más las que no cargaron); un corte de red y un disco lleno de verdad (se probaron con el sitio de prueba y simulando el espacio); el aviso de Windows de la pausa por espacio, que no se vio en pantalla.
 
 ### 06-12-2026 · Finales de línea (fase 0 de la 0.12.0)
 
@@ -620,7 +636,7 @@ node tests/e2e_211.js       # solo lo que sumó la 2.11 (SOLO=cola,ritmo… para
 node tests/lote_largo.js    # un lote de decenas de capítulos seguidos
 ```
 
-- El programa tiene las suyas: `cd programa` y `npm run prueba` (313 comprobaciones, unos 12 minutos y medio: no entra en los 10 minutos de un comando, va de fondo). `npm run avisos` aprieta de verdad los botones del aviso de fin de cola (muestra avisos en la pantalla). `node programa/tests/proxy.js --sitio <dirección> --codigo 503` es el proxy que provoca un 429 o un 503 de verdad delante de un sitio real; el programa lo usa con `MR_PROXY=<dirección del proxy> npm start` (detalle en la sección 11 de [DOCUMENTACION.md](DOCUMENTACION.md)).
+- El programa tiene las suyas: `cd programa` y `npm run prueba` (381 comprobaciones, unos 14 minutos y medio: no entra en los 10 minutos de un comando, va de fondo). `npm run avisos` aprieta de verdad los botones del aviso de fin de cola (muestra avisos en la pantalla). `node programa/tests/proxy.js --sitio <dirección> --codigo 503` es el proxy que provoca un 429 o un 503 de verdad delante de un sitio real; el programa lo usa con `MR_PROXY=<dirección del proxy> npm start` (detalle en la sección 11 de [DOCUMENTACION.md](DOCUMENTACION.md)).
 - `bash tests/correr.sh` son 602 comprobaciones en Node (y revisa la sintaxis de todas las herramientas de prueba); en el navegador, `SOLO=shadow node tests/e2e.js` (174) y `node tests/e2e_211.js` por tandas (`SOLO=iframes,cola,insignia`, `SOLO=ritmo,espera`, `SOLO=orden,adaptadores,carpeta,pegar,teclado,menores`, `SOLO=fondos`, `SOLO=imagenes` y `SOLO=desplegable`): cada comando tiene que entrar en 10 minutos, y van de a una (dos a la vez hacen fallar las de tiempo).
 - Las pruebas en navegador necesitan el Chromium de Playwright (`%LOCALAPPDATA%\ms-playwright\chromium-*`) o el de la variable `CHROMIUM`. El Chrome común ya no acepta cargar extensiones por línea de comandos.
 - `node tests/probar_sitio.js "<dirección>"` informa qué detecta la extensión en una página, sin dejar archivos: también si el lector está en un iframe y en qué marco se abre el diálogo. Con un rango (`1100 1119`) baja esos capítulos, y con `guardar` el capítulo abierto, a una carpeta temporal que se borra. `PAUSA=0 CONCURRENCIA=8` ponen el ritmo del lote y `ADAPTADOR='{"sitio":"…","contenedor":"…"}'` un adaptador.
