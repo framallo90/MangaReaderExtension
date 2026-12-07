@@ -21,7 +21,7 @@
 13. [Cómo modificarla](#13-cómo-modificarla)
 14. [Solución de problemas](#14-solución-de-problemas)
 15. [Historial de versiones](#15-historial-de-versiones)
-16. [La galería del sitio, en el programa (0.11.0)](#16-la-galería-del-sitio-en-el-programa-0110), y lo que siguió en el programa (de la 16.11 en adelante; la 0.12.0, fase 1, no perder trabajo, en la [16.16](#1616-la-0120-fase-1-no-perder-trabajo-07-12-2026))
+16. [La galería del sitio, en el programa (0.11.0)](#16-la-galería-del-sitio-en-el-programa-0110), y lo que siguió en el programa (de la 16.11 en adelante; la 0.12.0, fase 1, no perder trabajo, en la [16.16](#1616-la-0120-fase-1-no-perder-trabajo-07-12-2026), y su segunda revisión en la [16.18](#1618-la-segunda-revisión-de-la-fase-1-07-12-2026))
 
 ---
 
@@ -1171,7 +1171,7 @@ Lo de la 0.11.3 (la galería se guarda al suspenderse la máquina y al apagarse 
 | 09:14:23 a 09:14:36 | La galería con 33.000 títulos: `EJECUTABLE=… node tests/galeria-grande.js` | **14 de 14**. "Mostrar 600 más" con 6.000 a la vista: 41 ms. Cerrar enseguida después de marcar otras diez: salió a los 162 ms, con las veinte |
 | 09:15:06 a 09:16:27 | Los botones del aviso, apretados de verdad (`--prueba --avisos --pruebas=…`) | **4 de 4**, el primero al primer intento |
 | 09:16:33 a 09:40:14 | La corrida de 300 páginas: `EJECUTABLE=… node tests/galeria-larga.js` | **7 de 7.** Completa, 3.600 títulos sin repetir ni perder, cada página pedida una vez, 23 min 31 s (12,8 páginas por minuto). La ventana, de 28,5 a 51,8 MB (1,82 veces); contra la misma galería recién abierta, 0,95 veces el proceso y 1,07 el JavaScript |
-| 09:40:33 a 09:40:46 | Desinstalar (`/currentuser /S`) y `tests/limpiar-avisos.ps1 -Ejecutable "<el instalado>|<el de desarrollo>"` | Se fueron la carpeta, la clave de desinstalación y los dos accesos directos (la clave y los accesos directos, unos segundos después de la carpeta: el desinstalador sigue un rato). La limpieza borró la clave CLSID de los botones y el ajuste de avisos del programa. `-Mirar`: "estado limpio". Los datos del programa no se tocaron |
+| 09:40:33 a 09:40:46 | Desinstalar (`/currentuser /S`) y `tests/limpiar-avisos.ps1 -Ejecutable "<el instalado>\|<el de desarrollo>"` | Se fueron la carpeta, la clave de desinstalación y los dos accesos directos (la clave y los accesos directos, unos segundos después de la carpeta: el desinstalador sigue un rato). La limpieza borró la clave CLSID de los botones y el ajuste de avisos del programa. `-Mirar`: "estado limpio". Los datos del programa no se tocaron |
 
 **Lo instalado es lo commiteado** (09:16:44, con el mismo método que en la 0.11.2: `@electron/asar` y el SHA-256 de cada archivo contra `git cat-file blob 69f9658:programa/<archivo>`): de los 13 archivos de `src/`, 12 son iguales byte a byte, entre ellos `src/galeria.js` (28.545 bytes) y `src/main.js` (85.059), y `src/pagina/explorar.js` difiere solo en los finales de línea; contra la copia de trabajo, 13 de 13, y `git diff 69f9658 -- programa/src` está vacío. `package.json`, igual en lo que lleva (versión 0.11.3). `generado/`, 6 de 6 iguales a lo que generó el instalador al armarse (09:07:26).
 
@@ -1209,7 +1209,7 @@ Lo de la 0.11.4 (un pedido que llega con la ventana cerrada, cortar mientras bus
 | 17:48:25 a 17:49:45 | Los botones del aviso, apretados de verdad (`--prueba --avisos --pruebas=…`; antes, `prender-pantalla.ps1`) | **4 de 4**, el primero al primer intento |
 | 17:49:46 | El paquete instalado contra el de `dist` | Los 20 archivos, iguales byte a byte |
 | 17:49:46 a 18:07:26 | `EJECUTABLE=… node tests/galeria-larga.js` | **Cortada desde afuera**, no por el programa: iba por la página 186 de 300 (12,7 páginas por minuto, la ventana estable en 47 MB) cuando a las 18:04:24 se cortó la sesión de la terminal que la había lanzado, y en ese mismo segundo el recorrido dejó de avanzar; la prueba lo vio a los 180 s ("el recorrido no avanza"). Se repitió con el mismo instalador: ver abajo |
-| 18:07:26 a 18:07:43 | Desinstalar (`"…\MangaReaderOtra\Uninstall Manga Reader.exe" /currentuser /S`) y `tests/limpiar-avisos.ps1 -Ejecutable "<el instalado>|<el de desarrollo>"` | Se fueron la carpeta, la clave y los dos accesos directos. La limpieza borró la clave CLSID de los botones y el ajuste de avisos del programa; `-Mirar`: "estado limpio" |
+| 18:07:26 a 18:07:43 | Desinstalar (`"…\MangaReaderOtra\Uninstall Manga Reader.exe" /currentuser /S`) y `tests/limpiar-avisos.ps1 -Ejecutable "<el instalado>\|<el de desarrollo>"` | Se fueron la carpeta, la clave y los dos accesos directos. La limpieza borró la clave CLSID de los botones y el ajuste de avisos del programa; `-Mirar`: "estado limpio" |
 | 20:40:39 a 20:40:52 | La galería larga, otra vez: el mismo instalador (SHA-256 `30632b70b37f53f1…`), en la misma carpeta, desde cero | Código 0, "Manga Reader 0.11.4"; `--humo` OK; el paquete instalado, igual byte a byte al de `dist` |
 | 20:40:52 a 21:04:32 | `EJECUTABLE=… node tests/galeria-larga.js` | **7 de 7.** Completa, 3.600 títulos sin repetir ni perder, cada página pedida una vez, 23 min 30 s (12,8 páginas por minuto). La ventana, de 32,3 a 54,4 MB (1,69 veces); contra la misma galería recién abierta, 0,98 veces el proceso y 1,07 el JavaScript |
 | 21:04:32 a 21:04:51 | Desinstalar y limpiar otra vez | Carpeta y clave: ninguna. La limpieza no encontró nada que borrar; `-Mirar`: "estado limpio" |
@@ -1249,10 +1249,41 @@ Lo de la fase 1 (no perder trabajo) está en la [sección 16.16](#1616-la-0120-f
 | 09:01:33 a 09:03:00 | Los avisos del de desarrollo, con el instalado puesto | **4 de 4** |
 | 09:03:00 | El paquete instalado contra el de `dist` | Los 23 archivos, iguales byte a byte, y el `app.asar` entero igual |
 | 09:03:00 a 09:03:16 | Desinstalar (`"…\MangaReaderF1\Uninstall Manga Reader.exe" /currentuser /S`) | Código 0. Se fueron la carpeta, la clave y los dos accesos directos |
-| 09:03:16 a 09:03:19 | `tests/limpiar-avisos.ps1 -Ejecutable "<el instalado>|<el de desarrollo>"` y `-Mirar` | Borró el `Electron.lnk`, las dos claves CLSID de los botones y el ajuste de avisos de los dos identificadores. "NADA DEL PROGRAMA: estado limpio" |
+| 09:03:16 a 09:03:19 | `tests/limpiar-avisos.ps1 -Ejecutable "<el instalado>\|<el de desarrollo>"` y `-Mirar` | Borró el `Electron.lnk`, las dos claves CLSID de los botones y el ajuste de avisos de los dos identificadores. "NADA DEL PROGRAMA: estado limpio" |
 | 09:03:19 | Estado al final | HEAD `a95e816`, nada sin commitear fuera de los `.md` |
 
 En la sección de cortar, el proceso principal vuelve a anotar dos veces "Error occurred in handler for 'armador:guardar': Error: El trabajo se cortó": es el armador del intento que se cortó a propósito, que todavía quería guardar. Pasa igual desde la 0.10.4 (las corridas de la fase 0 tienen las mismas dos), y la comprobación de esa sección ("sin errores en la consola") mira la consola de la interfaz, no la del proceso principal.
+
+### Programa 0.12.0, fase 1, segunda revisión: instalado en otra carpeta, sobre lo commiteado (07-12-2026)
+
+Lo de la segunda revisión está en la [sección 16.18](#1618-la-segunda-revisión-de-la-fase-1-07-12-2026). Acá, la suite y la instalación.
+
+- **El código:** `255d118`.
+- **La carpeta de trabajo:** sin cambios fuera de los `.md`, antes, durante y después.
+- **Antes de empezar:** nada del programa instalado, ni nada suyo en Windows ("estado limpio").
+- **La carpeta de instalación:** `…\scratchpad\inst\MangaReaderR2`.
+- **Sin los avisos,** porque la revisión no los tocó.
+
+La instalación se corrió de un tirón, con el mismo script de la fase 1, que corre cada paso con su hora.
+
+| Hora | Qué | Resultado |
+|---|---|---|
+| 13:44:03 a 13:59:19 | `npm run prueba` | **413 de 413** (15 min 16 s). HEAD `255d118` antes y después; antes, nada sin commitear; al terminar, solo los tres `.md` de esta documentación |
+| 13:59:28 | Estado antes | HEAD `255d118`, nada sin commitear fuera de los `.md`; ni carpeta, ni clave, ni accesos directos; `limpiar-avisos.ps1 -Mirar`: "estado limpio" |
+| 13:59:28 a 14:00:00 | `npm run instalador` | `dist/Manga-Reader-Instalador-0.12.0.exe`, 121.387.120 bytes (116 MB), SHA-256 `db456495783a07e804ae04917ea7244a92c3aeee0f21b1b582706f753d3f4840`. Después, la carpeta de trabajo seguía igual |
+| 14:00:01 | El paquete contra el commit (`@electron/asar` y el SHA-256 de cada archivo contra `git cat-file blob 255d118:programa/<archivo>`) | 23 archivos:<br>• los 16 de `src/`, iguales byte a byte (entre ellos `src/main.js`, de 134.938 bytes);<br>• los 6 de `generado/`, iguales a lo que `generar.js` acababa de sacar de la extensión 2.11.5;<br>• `package.json`, con el mismo nombre, versión, `main` y descripción |
+| 14:00:01 a 14:00:12 | Instalación en silencio en otra carpeta (`/currentuser /S /D=…`) | Código 0. La carpeta, la clave de desinstalación "Manga Reader 0.12.0", y `Manga Reader.lnk` en el menú Inicio y en el escritorio. En `%LOCALAPPDATA%\Programs` no se instaló nada |
+| 14:00:12 | `"Manga Reader.exe" --humo` | "HUMO OK · interfaz: object · 64 botones · armador: function · núcleo: manga-reader-ext(ver 05-12-2026)" |
+| 14:00:13 a 14:02:59 | `node tests/seccion.js trabajo --ejecutable=…` | **41 de 41**: la sección de no perder trabajo, con las cinco nuevas, "sin errores en la consola" y el pedido que llega con la ventana cerrada |
+| 14:02:59 a 14:03:33 | `seccion.js cortar` | **7 de 7** |
+| 14:03:33 a 14:08:34 | `seccion.js` (la galería) | **54 de 54** |
+| 14:08:34 a 14:09:37 | `EJECUTABLE=… node tests/suspender.js` | **7 de 7** |
+| 14:09:37 | El paquete instalado contra el de `dist` | Los 23 archivos, iguales byte a byte, y el `app.asar` entero igual |
+| 14:09:37 a 14:09:53 | Desinstalar (`"…\MangaReaderR2\Uninstall Manga Reader.exe" /currentuser /S`) | Código 0. Se fueron la carpeta, la clave y los dos accesos directos |
+| 14:09:53 a 14:09:54 | `tests/limpiar-avisos.ps1 -Ejecutable "<el instalado>\|<el de desarrollo>"` y `-Mirar` | No había nada para borrar. "NADA DEL PROGRAMA: estado limpio" |
+| 14:09:54 | Estado al final | HEAD `255d118`, nada sin commitear fuera de los `.md` |
+
+En cortar, el proceso principal vuelve a anotar las dos de siempre ("Error occurred in handler for 'armador:guardar': Error: El trabajo se cortó"; ver "Programa 0.12.0, fase 1", arriba).
 
 ### Lote largo (`node tests/lote_largo.js`)
 
@@ -1312,6 +1343,17 @@ El 22-11-2026, con la 2.8.4 y con ventana (pestañas en segundo plano como en el
   - **El aviso de Windows de la pausa por espacio** no se vio en pantalla: en las pruebas los avisos no se muestran, y la prueba de avisos (`--avisos`) cubre solo el de fin de cola.
   - **El total de páginas que declara el sitio** no se usa todavía (es la fase 2): un capítulo al que la página le muestra menos páginas sin avisar sale como entero.
   - **Verificar en Google Drive** baja el archivo entero la primera vez (después se recuerda); no se midió cuánto tarda con una colección grande.
+  - **De la segunda revisión (16.18, "Lo que sigue abierto"):**
+    - Una página cortada dentro de una carpeta de imágenes no se ve: solo se mira la cabecera de cada imagen.
+    - Los PDF con el índice comprimido se revisan por encima.
+    - Nada se fuerza al disco (`fsync`).
+    - Dos capítulos con el mismo sitio, serie y número comparten el crudo.
+    - "Ya estaba" no actualiza un capítulo anotado incompleto en el registro.
+    - La extensión no revisa lo que arma: es para la fase 2.
+    - Una imagen válida que no es la página pasa por buena.
+    - **Quedan para decidir:**
+      - sumar la fecha de cambio (`ctime`) a la firma de lo verificado;
+      - qué hacer con el crudo de un capítulo que nunca se va a completar.
 
 - **De la galería del programa (0.11.0 a 0.11.3):** lo que cada versión dejó y cómo se cerró está en 16.10, 16.11, 16.12 y 16.13. Al 05-12-2026:
   - ~~La galería con decenas de miles de títulos en pantalla, una corrida real con el tope de fábrica, "Seguir desde donde quedó" y "Buscar lo nuevo" contra un sitio real~~: la 0.11.1 (16.11).
@@ -2063,3 +2105,138 @@ Lo que la segunda vuelta de la 0.11.4 dejó abierto (16.14), en su propio commit
 | 09:03:00 a 09:03:19 | Desinstalado, `limpiar-avisos.ps1` con los dos ejecutables y `-Mirar` | Borró 5 cosas: el `Electron.lnk`, las dos claves de los botones y el ajuste de avisos de cada identificador. "Estado limpio" |
 
 **Lo que sigue abierto.** Un acceso directo del de desarrollo que haya quedado de antes de la 0.12.0, con el identificador viejo, todavía puede recibir los clics del instalado: `npm run avisos:limpiar` lo borra. En esta máquina no quedaba ninguno: antes de empezar, `limpiar-avisos.ps1 -Mirar` dio "estado limpio".
+
+### 16.18 La segunda revisión de la fase 1 (07-12-2026)
+
+Después de cerrar la fase 1 (16.16), una segunda revisión de punta a punta: una propia y dos independientes, que no partieron de las conclusiones de la propia. Una de las independientes revisó la lectura de los archivos (`integridad.js`, `verificados.js`) con ZIP y PDF armados a mano con cada variante, 9.522 ZIP cortados, alterados o basura (ninguno hizo romper la lectura), PDF de otros programas y archivos reales. La otra revisó el crudo y la siembra, con el armador corrido en Node contra un sitio simulado. Todo lo que encontraron quedó arreglado y con su prueba, salvo lo que se dice al final. Sigue siendo la 0.12.0. El código está en `255d118`. `npm run prueba` quedó en **413 comprobaciones** (eran 381: 27 más en Node y 5 más en la sección de no perder trabajo).
+
+**Qué pasaba, y qué quedó.**
+
+Lo grave: un capítulo podía quedar mal y pasar por entero.
+
+1. **Sembrar el crudo armaba capítulos "enteros" con páginas corridas.** Si la página no llegaba a cargar alguna imagen, el archivo se armaba con las que había, numeradas sin hueco: en un CBZ de 20 sin la 5.ª ni la 12.ª, su `005.jpg` es la 6.ª. Al reintentar con las 20, el crudo se sembraba por posición. El CBZ salía con páginas corridas y repetidas, pero pasaba la verificación, porque el CRC y la cantidad daban. El viejo iba a la papelera y el registro lo daba por entero. **Ahora** un archivo siembra solo si las páginas que tiene, más las que le faltaron, son las de la lista de hoy.
+   - **Variante:** el mismo capítulo bajado de dos direcciones en dos formatos, en imágenes de una y en CBZ de otra. El registro tiene una entrada por capítulo, con la dirección de la última bajada, y las páginas de una se sembraban como si fueran de la otra. **Ahora** cada archivo del registro lleva su dirección y siembra solo con lo de esa. Uno anotado antes de esta revisión no la tiene, y no siembra: sus páginas se vuelven a pedir.
+2. **Una página de error que llegaba con 200 quedaba para siempre.** Pasaba con un sitio que contesta "probá más tarde", o con el portal de un WiFi, en lugar de la imagen. El crudo guardaba cualquier respuesta que no fuera un error, y cada reintento reusaba esa página sin volver a pedirla. Con CBZ solo, además, entraba como `004.jpg` y el capítulo salía "entero": la verificación miraba el CRC de cada entrada, y el CRC daba, porque es el de lo que se guardó. **Ahora:**
+   - Al crudo entra solo una imagen (también un SVG). Lo que ya estaba guardado y no es una imagen se saca y se vuelve a pedir.
+   - Las páginas que el armador no pudo usar salen del crudo.
+   - En un CBZ, una entrada con nombre de imagen tiene que empezar como imagen. Si no, el capítulo queda roto con su propio motivo: "la entrada 004.jpg no es una imagen".
+3. **Imágenes nuevas mezcladas con las de antes.** Sin saltear, en imágenes sueltas y con la carpeta del capítulo ya bajada, lo nuevo se mezclaba con lo de antes ("pagina_001 (1).jpg"). La verificación contaba también las páginas viejas y fallaba, y "Reintentar" borraba todo lo que había en la carpeta, también las páginas de la bajada entera de antes. **Ahora** lo nuevo va a una carpeta suya ("Serie 0003 (1)"), como un PDF que ya existe.
+
+Lo que se daba por roto, o por entero, sin serlo:
+
+4. **Lo que no se podía leer se daba por roto, y quedaba recordado así.** Pasaba con un archivo tomado por otro programa, o en Google Drive sin conexión. Quedaba anotado como roto mientras no cambiara, y saltear lo volvía a bajar y lo reemplazaba. **Ahora** es "no se sabe" (como un CBR): no se recuerda, y saltear no lo toca. Lo mismo pasa con un CBZ de más de 2 GB, que Node no puede leer de una vez.
+5. **Archivos sanos que se daban por rotos:**
+   - Un PDF que solo se aparta de la norma en lo que los lectores de PDF aceptan:
+     - renglones terminados en un CR solo, como los de Acrobat;
+     - ceros o un Ctrl-Z después del final;
+     - basura antes de `%PDF-`, dentro del primer KB;
+     - filas del índice de 19 o 21 bytes en vez de 20;
+     - una fila que apunta al salto de renglón de antes de su objeto;
+     - una cabecera `k 0 obj` separada con otra cosa que un espacio.
+   - Un RAR o un 7z con extensión `.cbz` (pasa con los cómics).
+   - Una página SVG.
+6. **Cuentas de páginas que no valían:**
+   - Lo que agrega el "Comprimir" de macOS (`__MACOSX/`, `._nombre`) contaba como páginas.
+   - Un nombre repetido contaba dos veces.
+   - Una imagen comprimida de una forma que no se sabe leer quedaba afuera, y el CBZ pasaba por entero con una página de menos. Ahora no se sabe.
+   - Los formatos que no se saben reconocer (`.jxl`, `.tif`, `.heic`) no contaban. Ahora cuentan, sin mirarlos.
+7. **Lo recordado no siempre se volvía a leer cuando hacía falta:**
+   - Renombrar una página de una carpeta no cambiaba la firma. Ahora la firma de una carpeta lleva los nombres.
+   - Lo verificado con una regla vieja seguía valiendo. Ahora cada lectura guardada lleva la versión de la regla (`LECTURA`, en `verificados.js`), y con esta revisión todo se vuelve a leer una vez.
+8. **Lo que el índice no dejaba ver:**
+   - En un ZIP, un índice que lleva a la cabecera de otra entrada pasaba: con páginas iguales, hasta el CRC daba. Ahora el nombre tiene que coincidir.
+   - En un PDF se revisaba solo la primera parte del índice, y solo la última sección: la de la última vez que se guardó. Ahora se revisan todas las partes y, siguiendo `/Prev`, todas las secciones (hasta 64), como en un PDF guardado encima al anotarlo en Acrobat.
+
+Lo que colgaba o dejaba basura:
+
+9. **Una carpeta con un número enorme en un nombre** (`pagina_999999999.jpg`, por ejemplo una fecha) armaba una lista de mil millones de páginas faltantes, y el programa se quedaba sin memoria. Ahora la lista se corta en 1000.
+10. **Un ZIP armado para inflarse sin fin** no tenía tope. Ahora ninguna entrada se infla más de lo que dice el índice.
+11. **El crudo de un capítulo incompleto no se borraba nunca.** Lo protegía lo que decía el propio crudo. Si el capítulo se completaba por otro lado (otra dirección, a mano), su crudo quedaba para siempre, y "Borrar el crudo" tampoco podía. Ahora lo protege lo que dice el registro hoy.
+12. **Cancelar un reintento que todavía no había empezado** pasaba el crudo del intento anterior de "incompleto" a "cortado". Ahora cancelar cierra solo el crudo de un intento que estaba bajando.
+13. **Guardar en el crudo dejaba basura:**
+   - si fallaba, quedaba el `.tmp`;
+   - una página que llegaba tarde, de un intento ya cortado, volvía a crear la carpeta de un crudo recién borrado, sin su `crudo.json` y sin protección.
+
+   Ahora `guardar` no crea la carpeta (la crea el `crudo.json` al empezar el capítulo) y limpia lo que deja a medias.
+
+**Con qué se comprobó.**
+
+- **`tests/integridad.js`:** 60 comprobaciones; eran 33 (16.16). Las 27 nuevas son una por cada caso de los puntos 2 y 4 a 10 y del crudo:
+  - **CBZ:**
+    - una página de error como `002.jpg`;
+    - una entrada vacía;
+    - SVG, `.jxl` y `.tif`;
+    - lo de macOS;
+    - un nombre repetido;
+    - LZMA;
+    - RAR y 7z;
+    - la cabecera con otro nombre;
+    - el ZIP que se infla;
+    - qué decide `cabeceraDeImagen`.
+  - **PDF:**
+    - cada variante del punto 5, salvo la cabecera separada con otra cosa que un espacio (esa la vio el barrido de bytes cambiados, más abajo);
+    - el índice en dos partes y en dos secciones;
+    - un `/Prev` que vuelve a su misma sección, que no da vueltas.
+  - **Carpetas y archivos:**
+    - una página SVG;
+    - una que no se puede leer;
+    - el número enorme;
+    - un CBZ de más de 2 GB, con un archivo disperso que no ocupa disco.
+  - **Lo verificado:**
+    - un archivo tomado por PowerShell mientras se lee;
+    - lo recordado sin versión;
+    - la página renombrada.
+  - **El crudo:**
+    - `guardar` sin carpeta;
+    - `quitar`.
+- **La sección "(0.12.0) No perder trabajo" de `prueba.js`:** 39 comprobaciones en la suite; eran 34. Sola, con `node tests/seccion.js trabajo`, son 41 y tarda 2 min 44 s. Lo nuevo:
+  - **Imágenes mezcladas:** "Mezcla 0003", entero en imágenes, se vuelve a bajar sin saltear con la 4.ª cortada. Lo nuevo va a "Mezcla 0003 (1)", y la carpeta de antes queda igual, también después de "Reintentar".
+  - **Páginas que no cargaron:** "Carga 0001" tiene 8 páginas, cada una con su número escrito adentro. La página no carga la 3.ª ni la 6.ª, así que sale incompleto, con 6. Al reintentar con la página sana, se piden la 3.ª y la 6.ª, y el CBZ queda en orden, del 1 al 8. Con el código de antes salía "entero" sin pedir nada, con las páginas 1, 2, 4, 4, 5, 8, 7, 8.
+  - **El mismo capítulo de dos direcciones:** "Cruce 0004" está en imágenes de una dirección y en CBZ de otra, sin la 4.ª. Al completar el CBZ, la 4.ª se le pide a su sitio. Antes salía de las imágenes de la otra dirección, sin pedir nada.
+  - **Una página de error con 200:** el sitio contesta 200 con HTML en lugar de la 4.ª de "Html 0005":
+    - el CBZ no pasa la verificación ("la entrada 004.jpg no es una imagen") y queda incompleto;
+    - la página de error no entra al crudo, y al reintentar se pide de nuevo;
+    - si una así ya estaba en el crudo (de antes de esta revisión), se saca y se pide ("Html 0006").
+  - **El barrido de los 30 días,** rehecho con capítulos bajados de verdad: se borra el crudo anotado "incompleto" de un capítulo que el registro da por entero, y no se borra el de uno que el registro da por incompleto.
+- **El rojo:** las pruebas nuevas se corrieron también con el código de antes (los cuatro archivos de `src/` como en `6f8c82e`).
+  - **La sección:** dio **6 fallas de 41** (2 min 41 s): las cinco nuevas y el barrido. Los archivos se guardaron aparte con `git stash` y se repusieron al terminar.
+  - **En Node,** con una copia de los archivos de antes, fallan las 27 nuevas:
+    - 25 dan un resultado distinto del esperado;
+    - la de `quitar` rompe, porque esa función no existía;
+    - la del número enorme deja a Node sin memoria y corta la corrida, así que el resto se corrió sin ella.
+- **Los PDF, además:**
+  - **Cortes:** el PDF que arma el programa (de 1 y de 6 páginas) se cortó en cada largo posible, y ningún corte da "entero" antes del final.
+  - **Bytes cambiados:** se cambiaron 920 bytes del índice y de las cabeceras de los objetos. Todos dan "roto", salvo un espacio cambiado por un salto de renglón dentro de `k 0 obj`, que sigue siendo un PDF válido. El lector de antes exigía un espacio justo.
+  - **PDF reales:** se leyeron los 69 PDF que traen los programas instalados en esta máquina (`C:\Program Files`; nada del usuario). Con el lector de antes de la revisión, 10 daban "roto" estando sanos: los sellos de Acrobat, con renglones terminados en CR, y uno con un desplazamiento corrido. Con el de ahora, ninguno. 19 de ellos tienen `/Prev`, y sus cadenas se revisan enteras.
+- **Las suites, sobre lo commiteado (`255d118`):**
+
+| Prueba | Resultado | Tiempo |
+|---|---|---|
+| `bash tests/correr.sh` (empieza por "Finales de línea OK") | 602 de 602 | 11 s |
+| `npm run prueba` | **413 de 413**: las 381 de antes, 27 más en Node y 5 más en la sección de no perder trabajo | 15 min 16 s |
+| `npm run instalador`, desde `255d118` (la carpeta de trabajo sin nada sin commitear fuera de los `.md`, antes y después) | armado: 116 MB, SHA-256 `db456495783a07e8…` | 32 s |
+| El paquete contra el commit | los 16 archivos de `src/`, iguales byte a byte; los 6 de `generado/`, iguales a lo que `generar.js` acababa de sacar de la extensión | — |
+| Instalado en otra carpeta (`/currentuser /S /D=…`) y `--humo` | código 0, "Manga Reader 0.12.0"; HUMO OK, con 64 botones | 11 s + 1 s |
+| Sobre el instalado: `tests/seccion.js` trabajo · cortar · galería (la galería baja capítulos con el mismo código) | **41 · 7 · 54**, todas | 2 min 46 s · 34 s · 5 min 1 s |
+| Sobre el instalado: `suspender.js` (al suspenderse se escribe lo verificado, y la revisión cambió qué se recuerda) | **7 de 7** | 1 min 3 s |
+| El paquete instalado contra el de `dist` | 23 de 23 iguales byte a byte, y el `app.asar` entero igual | — |
+| Desinstalado, `limpiar-avisos.ps1` con los dos ejecutables y `-Mirar` | "NADA DEL PROGRAMA: estado limpio" (no había nada para borrar) | 16 s + 1 s |
+
+Los avisos no se probaron de nuevo: la revisión no los tocó.
+
+El detalle, hora por hora, en la sección 11 ("Programa 0.12.0, fase 1, segunda revisión"). Las pruebas de la extensión en el navegador no se corrieron: la revisión no tocó la extensión.
+
+**Lo que sigue abierto.**
+
+- **Una página cortada dentro de una carpeta de imágenes.** La carpeta se revisa por la cabecera de cada imagen, y una imagen cortada por la mitad empieza bien. Lo que el programa acaba de escribir se compara entero, con su SHA-1; lo que se rompió después, o lo escrito por otro programa, no se ve.
+  - **Cómo se vería:** mirando el final de cada imagen (la marca de fin del JPG, el IEND del PNG).
+  - **Por qué no se hizo:** también marcaría como cortada una página que el sitio mismo sirve cortada, y ese capítulo no se podría completar nunca. Pide decidir qué hacer con él.
+- **Los PDF con el índice comprimido** (*xref stream*, el de la mayoría de los PDF nuevos de otros programas) se siguen revisando por encima: el final y el `/Count`. Además, el `/Count` es el más grande del archivo: en un PDF guardado encima al que le sacaron páginas, cuenta las de antes. Los PDF que arma el programa tienen el índice clásico.
+- **Nada se fuerza al disco** (no hay `fsync`), ni el crudo ni los archivos finales. La verificación lee lo que el sistema tiene en memoria. Un corte de luz justo después de escribir puede dejar mal un archivo que se verificó bien. La próxima revisión lo vería, salvo que `verificados.json` también haya llegado al disco con su firma (el mismo tamaño y la misma fecha).
+- **Dos capítulos con el mismo sitio, serie y número** (dos traducciones de una serie en un mismo sitio, por ejemplo) comparten la carpeta del crudo. Las páginas no se pisan, porque cada una lleva el nombre de su dirección, pero el `crudo.json` es uno solo. Cuando uno de los dos sale entero, se borra el crudo de los dos, y el otro vuelve a pedir lo que ya tenía.
+- **"Ya estaba" no actualiza el registro.** Si un capítulo anotado incompleto aparece entero (completado a mano o desde otra dirección), saltear lo da por bajado, pero el registro lo sigue contando incompleto. La lista dice "con páginas de menos", y su crudo queda protegido.
+- **La extensión no revisa lo que arma:** una página de error que llega con 200 entra a su CBZ como `004.jpg`. En el programa la verificación lo ve; en la extensión, va con la fase 2 (`offscreen.js`).
+- **Una imagen válida que no es la página** (un "imagen no disponible" que el sitio sirve con 200) pasa todo: es una imagen.
+- **Para decidir:**
+  - **Lo verificado se reconoce por tamaño y fecha,** como se decidió. Un archivo cambiado por dentro sin cambiar ni el tamaño ni la fecha se sigue dando por revisado. La fecha de cambio de Windows (`ctime`) lo vería, pero en Google Drive puede cambiar al sincronizar: cada archivo se volvería a bajar entero para revisarlo.
+  - **El crudo de un capítulo que nunca se va a completar** (una página que el sitio ya no tiene) queda para siempre: el barrido y "Borrar el crudo" no tocan lo incompleto.

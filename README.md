@@ -269,6 +269,30 @@ Lo que todavía le falta y cómo está armado: [programa/README.md](programa/REA
 
 Lo más nuevo arriba. El historial completo de la extensión está en la sección 15 de [DOCUMENTACION.md](DOCUMENTACION.md).
 
+### 07-12-2026 · Programa 0.12.0, fase 1: la segunda revisión
+
+Una revisión de punta a punta de lo que hizo la fase 1, con dos revisiones independientes además de la propia. Lo que encontraron quedó arreglado y con su prueba. El detalle está en la sección 16.18 de [DOCUMENTACION.md](DOCUMENTACION.md).
+
+- **Reintentar podía armar un capítulo "entero" con páginas corridas o repetidas.** Pasaba si la vez anterior la página no había cargado alguna imagen, o si el mismo capítulo se había bajado de dos direcciones. Ahora las páginas de un archivo ya bajado se reusan solo si se sabe cuál es cada una.
+- **Una página de error que el sitio manda en lugar de la imagen** (un "probá más tarde" con código 200) quedaba guardada y entraba al CBZ como una página más. Ahora no se guarda, el CBZ no pasa la verificación y, al reintentar, esa página se vuelve a pedir.
+- **Bajar de nuevo en imágenes, sin saltear, un capítulo que ya estaba** mezclaba las páginas nuevas con las de antes, y "Reintentar" podía borrar las de antes. Ahora lo nuevo va a una carpeta aparte ("Serie 0003 (1)").
+- **Revisar carpeta y saltear se equivocan menos:**
+  - un archivo que no se pudo leer (tomado por otro programa, o en Drive sin conexión) ya no se da por roto;
+  - tampoco un PDF que los lectores abren bien, un RAR con extensión `.cbz` ni una página SVG;
+  - lo que agrega macOS al comprimir y los nombres repetidos ya no cuentan como páginas;
+  - una carpeta con una página renombrada se vuelve a leer.
+- **El crudo de un capítulo que se completó por otro lado** ya se puede borrar.
+- **Probado sobre lo commiteado** (`255d118`):
+  - las 413 comprobaciones del programa (eran 381) y las 602 de Node de la extensión;
+  - las pruebas nuevas, corridas también con el código de antes: fallan todas;
+  - el instalador, armado desde el commit, instalado en otra carpeta y probado ahí: no perder trabajo, cortar, la galería y la suspensión.
+
+  El paquete es igual byte a byte al commit. Al final se desinstaló y Windows quedó sin nada del programa.
+- **Sigue abierto:**
+  - una imagen cortada dentro de una carpeta de imágenes no se ve, porque se mira su cabecera;
+  - un PDF de otro programa con el índice comprimido se revisa por encima;
+  - quedan dos cosas para decidir: si lo ya verificado se reconoce también por la fecha de cambio de Windows, y qué hacer con el crudo de un capítulo que nunca se va a completar.
+
 ### 07-12-2026 · Programa 0.12.0, fase 1: no perder trabajo
 
 Que un capítulo cortado, roto o con páginas de menos no pase por bajado, y que lo que ya llegó no se vuelva a pedir.
@@ -636,7 +660,7 @@ node tests/e2e_211.js       # solo lo que sumó la 2.11 (SOLO=cola,ritmo… para
 node tests/lote_largo.js    # un lote de decenas de capítulos seguidos
 ```
 
-- El programa tiene las suyas: `cd programa` y `npm run prueba` (381 comprobaciones, unos 14 minutos y medio: no entra en los 10 minutos de un comando, va de fondo). `npm run avisos` aprieta de verdad los botones del aviso de fin de cola (muestra avisos en la pantalla). `node programa/tests/proxy.js --sitio <dirección> --codigo 503` es el proxy que provoca un 429 o un 503 de verdad delante de un sitio real; el programa lo usa con `MR_PROXY=<dirección del proxy> npm start` (detalle en la sección 11 de [DOCUMENTACION.md](DOCUMENTACION.md)).
+- El programa tiene las suyas: `cd programa` y `npm run prueba` (413 comprobaciones, unos 15 minutos: no entra en los 10 minutos de un comando, va de fondo). `npm run avisos` aprieta de verdad los botones del aviso de fin de cola (muestra avisos en la pantalla). `node programa/tests/proxy.js --sitio <dirección> --codigo 503` es el proxy que provoca un 429 o un 503 de verdad delante de un sitio real; el programa lo usa con `MR_PROXY=<dirección del proxy> npm start` (detalle en la sección 11 de [DOCUMENTACION.md](DOCUMENTACION.md)).
 - `bash tests/correr.sh` son 602 comprobaciones en Node (y revisa la sintaxis de todas las herramientas de prueba); en el navegador, `SOLO=shadow node tests/e2e.js` (174) y `node tests/e2e_211.js` por tandas (`SOLO=iframes,cola,insignia`, `SOLO=ritmo,espera`, `SOLO=orden,adaptadores,carpeta,pegar,teclado,menores`, `SOLO=fondos`, `SOLO=imagenes` y `SOLO=desplegable`): cada comando tiene que entrar en 10 minutos, y van de a una (dos a la vez hacen fallar las de tiempo).
 - Las pruebas en navegador necesitan el Chromium de Playwright (`%LOCALAPPDATA%\ms-playwright\chromium-*`) o el de la variable `CHROMIUM`. El Chrome común ya no acepta cargar extensiones por línea de comandos.
 - `node tests/probar_sitio.js "<dirección>"` informa qué detecta la extensión en una página, sin dejar archivos: también si el lector está en un iframe y en qué marco se abre el diálogo. Con un rango (`1100 1119`) baja esos capítulos, y con `guardar` el capítulo abierto, a una carpeta temporal que se borra. `PAUSA=0 CONCURRENCIA=8` ponen el ritmo del lote y `ADAPTADOR='{"sitio":"…","contenedor":"…"}'` un adaptador.
