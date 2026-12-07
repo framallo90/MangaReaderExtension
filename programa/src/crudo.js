@@ -43,14 +43,27 @@ function crearCrudo({ base }) {
     try { return await fs.promises.readFile(path.join(dir, nombreDePagina(url))); } catch { return null; }
   }
   const tiene = (dir, url) => fs.existsSync(path.join(dir, nombreDePagina(url)));
+  // Guarda una página. No crea la carpeta: la crea anotar al empezar el capítulo, y si ya no está es porque la
+  // borraron mientras tanto (el intento se cortó sin nada guardado, "Borrar el crudo"): una página que llega
+  // tarde no la vuelve a crear a medias, sin su crudo.json. Devuelve si la guardó (si falla, no deja el .tmp).
   async function guardar(dir, url, bytes) {
     if (!adentro(dir)) return false;
     const f = path.join(dir, nombreDePagina(url));
-    await fs.promises.mkdir(dir, { recursive: true });
     const tmp = f.replace(/\.pag$/, `.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`);
-    await fs.promises.writeFile(tmp, bytes);
-    await fs.promises.rename(tmp, f);
-    return true;
+    try {
+      await fs.promises.writeFile(tmp, bytes);
+      await fs.promises.rename(tmp, f);
+      return true;
+    } catch {
+      try { await fs.promises.rm(tmp, { force: true }); } catch {}
+      return false;
+    }
+  }
+  // Saca una página (una que no sirvió: no era una imagen, o el armador no la pudo usar), para que el próximo
+  // intento la vuelva a pedir
+  async function quitar(dir, url) {
+    if (!adentro(dir)) return false;
+    try { await fs.promises.rm(path.join(dir, nombreDePagina(url)), { force: true }); return true; } catch { return false; }
   }
   // Las páginas que tiene (cuántas)
   const cuantas = (dir) => { try { return fs.readdirSync(dir).filter(n => n.endsWith('.pag')).length; } catch { return 0; } };
@@ -94,7 +107,7 @@ function crearCrudo({ base }) {
     }
     return { borrados, bytes, quedan, quedanBytes };
   }
-  return { raiz, carpetaDe, leerManifiesto, anotar, leer, tiene, guardar, cuantas, borrar, capitulos, tamano, barrer, nombreDePagina };
+  return { raiz, carpetaDe, leerManifiesto, anotar, leer, tiene, guardar, quitar, cuantas, borrar, capitulos, tamano, barrer, nombreDePagina };
 }
 
 module.exports = { crearCrudo, DIAS, nombreDePagina, segmento };

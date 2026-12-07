@@ -463,20 +463,27 @@ async function prepararArmador() {
 ipcMain.on('armador:progreso', (_e, m) => trabajos.get(m?.jobId)?.progreso(m.done, m.total));
 // El crudo del trabajo (0.12.0): el armador pregunta por cada página antes de pedirla al sitio, y guarda
 // cada una que le llega bien. Lo de un trabajo que ya no está (cortado) no se lee ni se guarda.
+// Solo imágenes: un sitio puede contestar bien (200) con una página de error o de "probá más tarde" en lugar de
+// la imagen; eso no se guarda, y si quedó guardado de antes, se saca y se vuelve a pedir. (Hasta la revisión del
+// 07-12-2026 se guardaba igual, y cada reintento volvía a armar el capítulo con esa página de error.)
 const delArmador = (e, jobId) => { const t = trabajos.get(jobId); return t && t.crudo && armador && e.sender === armador.webContents ? t : null; };
 ipcMain.handle('armador:crudo-leer', async (e, { jobId, url }) => {
   const t = delArmador(e, jobId);
   if (!t) return null;
   const b = await crudo.leer(t.crudo, String(url || ''));
   if (!b) return null;
+  if (!integridad.cabeceraDeImagen(b)) { await crudo.quitar(t.crudo, String(url || '')); return null; }
   t.delCrudo++;
   return new Uint8Array(b.buffer, b.byteOffset, b.byteLength);
 });
 ipcMain.handle('armador:crudo-guardar', async (e, { jobId, url, bytes }) => {
   const t = delArmador(e, jobId);
   if (!t || !bytes || !bytes.byteLength) return false;
-  try { await crudo.guardar(t.crudo, String(url || ''), Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength)); t.alCrudo++; return true; }
-  catch { return false; }
+  const b = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (!integridad.cabeceraDeImagen(b)) return false;
+  if (!(await crudo.guardar(t.crudo, String(url || ''), b))) return false;
+  t.alCrudo++;
+  return true;
 });
 ipcMain.handle('armador:guardar', async (e, { jobId, rel, bytes }) => {
   const t = trabajos.get(jobId);
@@ -491,6 +498,19 @@ async function guardarDelArmador(t, jobId, rel, bytes) {
   const base = path.resolve(t.carpeta);
   let destino = path.resolve(base, ...String(rel).split('/'));
   if (!destino.startsWith(base + path.sep)) throw new Error('Nombre de archivo no válido');
+  // Las páginas sueltas de un trabajo van a una carpeta suya: si la del capítulo ya tiene algo (otra bajada, con
+  // "saltear" apagado), a "nombre (1)", como un PDF que ya existe. (Hasta la revisión del 07-12-2026 se mezclaban
+  // con las de antes como "pagina_001 (1).jpg": la verificación contaba las viejas, y "Reintentar" las borraba.)
+  if (esPaginaSuelta(destino)) {
+    const dir = path.dirname(destino);
+    let suya = t.carpetas.get(dir);
+    if (!suya) {
+      suya = dir;
+      for (let n = 1; ocupada(suya); n++) suya = `${dir} (${n})`;
+      t.carpetas.set(dir, suya);
+    }
+    destino = path.join(suya, path.basename(destino));
+  }
   await fs.promises.mkdir(path.dirname(destino), { recursive: true });
   if (PRUEBA && demoraDeGuardado) {
     await espera(demoraDeGuardado);
@@ -519,6 +539,8 @@ async function guardarDelArmador(t, jobId, rel, bytes) {
   return { rel: escrito };
 }
 const sha1 = (b) => crypto.createHash('sha1').update(b).digest('hex');
+// ¿Hay algo con ese nombre que no sea una carpeta vacía? (un archivo que se llame así también la ocupa)
+const ocupada = (d) => { try { return !fs.statSync(d).isDirectory() || fs.readdirSync(d).length > 0; } catch { return false; } };
 
 // Baja las páginas una vez y escribe lo pedido en carpeta/ruta.pdf, .cbz y/o carpeta/ruta/pagina_NNN.ext.
 // `intento` (el de un capítulo de la cola): ahí queda cómo cortar este trabajo (0.10.4).
@@ -530,7 +552,8 @@ const sha1 = (b) => crypto.createHash('sha1').update(b).digest('hex');
 async function armar({ urls, formatos, ruta, meta, carpeta, referer, crudo: dirCrudo, rutaIncompleta, rutaFija, faltanAntes }, progreso, intento) {
   const win = await prepararArmador();
   const jobId = crypto.randomUUID();
-  const trabajo = { carpeta, progreso: progreso || (() => {}), escritos: [], enCurso: new Set(), crudo: dirCrudo || '', hashes: {}, delCrudo: 0, alCrudo: 0 };
+  const trabajo = { carpeta, progreso: progreso || (() => {}), escritos: [], enCurso: new Set(), crudo: dirCrudo || '', hashes: {}, delCrudo: 0, alCrudo: 0,
+                    carpetas: new Map() };          // (la carpeta de las páginas sueltas → la que usa este trabajo)
   trabajos.set(jobId, trabajo);
   refererActual = referer || '';
   let alCortar = null;
@@ -783,7 +806,8 @@ function anotarDescarga({ serie, numero, ruta, formatos, paginas, url, esperadas
   const suyos = { ...((antes && antes.archivos) || {}) };
   for (const [tipo, a] of Object.entries(archivos || {})) {
     const x = typeof a === 'string' ? { ruta: a, incompleto: !!incompleto } : a;
-    suyos[tipo] = { ruta: x.ruta, paginas, incompleto: !!x.incompleto, faltan: x.incompleto ? (faltan || []) : [] };
+    // (`url`: de dónde salió ese archivo; la entrada es por capítulo, y cada formato puede venir de otro sitio)
+    suyos[tipo] = { ruta: x.ruta, paginas, incompleto: !!x.incompleto, faltan: x.incompleto ? (faltan || []) : [], url };
   }
   const nueva = { clave, serie, numero, ruta, formatos: [...new Set([...((antes && antes.formatos) || []), ...tipos])], paginas, fecha: new Date().toISOString(), url,
                   esperadas: esperadas || paginas, faltan: incompleto ? (faltan || []) : [], incompleto: Object.values(suyos).some(a => a && a.incompleto), archivos: suyos };
@@ -961,18 +985,26 @@ async function queFalta(t, d) {
 // Sembrar el crudo: antes de bajar, las páginas que ya están enteras en un archivo de este mismo capítulo
 // (un CBZ o una carpeta de imágenes) van al crudo, y el armador no las pide. Solo cuando se sabe qué página
 // es cada una: el archivo lo escribió este programa (está en el registro, con las páginas que le faltaban),
-// salió de esta misma dirección y el capítulo sigue teniendo las mismas páginas. Un PDF no se usa: sus
+// salió de esta misma dirección y se armó con la misma lista de páginas que hoy. Un PDF no se usa: sus
 // imágenes no siempre son las originales. Devuelve cuántas sembró.
 async function sembrar(dirCrudo, urls, plan, claveUrl) {
   const reg = plan.reg;
-  if (!reg || !reg.archivos || claveDe(reg.url || '') !== claveDe(claveUrl || '') || (reg.esperadas || 0) !== urls.length) return 0;
+  if (!reg || !reg.archivos) return 0;
   let sembradas = 0;
   for (const c of plan.candidatos) {
     const a = delRegistro(reg, c.ruta);
     if (!a || (c.tipo !== 'cbz' && c.tipo !== 'imgs')) continue;
+    // Solo de un archivo que salió de esta misma dirección: la entrada del registro es por capítulo, y cada formato
+    // pudo bajarse de otro sitio (otra traducción, otro escaneo). Sin la dirección anotada, no se sabe: no se usa.
+    if (!a.url || claveDe(a.url) !== claveDe(claveUrl || '')) continue;
     // (uno marcado incompleto a mano no se usa: no se sabe qué páginas le faltan, y por eso tampoco qué página es cada una)
     if (a.incompleto && !Array.isArray(a.faltan)) continue;
     const faltaron = new Set(a.faltan || []);       // las que le faltaban a ese archivo
+    // Y armado con la misma lista de páginas que hoy: las que tiene más las que le faltaron tienen que ser las de
+    // ahora. Si aquella vez la página no llegó a cargar alguna, la lista era más corta y las posiciones se corren
+    // (la 5.ª del archivo sería la 6.ª de hoy): ese archivo no se usa. (Revisión del 07-12-2026: antes se miraba
+    // solo el total del capítulo, y un reintento podía armar un capítulo "entero" con páginas repetidas.)
+    if ((Number.isFinite(a.paginas) ? a.paginas : -1) + faltaron.size !== urls.length) continue;
     const deEste = [];                    // [{ pagina (desde 1), datos }]
     if (c.tipo === 'cbz') {
       // En un CBZ las imágenes van numeradas entre las que se bajaron (001, 002…, sin las que faltaron)
@@ -1029,7 +1061,8 @@ async function verificar(carpeta, res) {
   }
   for (const d of dirs) {
     const l = await integridad.leer(d);
-    if (l.roto || l.paginas !== res.pages) falla('imgs', `${path.basename(d)}: ${l.roto || `tiene ${l.paginas} imágenes y tendría que tener ${res.pages}`}`);
+    // (lo recién escrito se tiene que poder leer: si no se pudo, no está verificado)
+    if (l.roto || l.desconocido || l.paginas !== res.pages) falla('imgs', `${path.basename(d)}: ${l.roto || l.desconocido || `tiene ${l.paginas} imágenes y tendría que tener ${res.pages}`}`);
     else lecturas.imgs = l;
   }
   return { fallas, malos, lecturas };
@@ -1101,12 +1134,12 @@ async function ponerNombres({ carpeta, ruta, res, completo, malos, lecturas, deP
     if (!mismaRuta(abs[tipo], actual)) verificados.olvidar(actual);
     archivos[tipo] = { ruta: abs[tipo], incompleto: !entero };
   }
+  // (de la carpeta de imágenes, las páginas que escribió este intento, ya en su carpeta final: no todo lo que haya
+  // ahí, porque "Reintentar" sin saltear borra lo que figura acá)
   const rels = [];
   for (const [tipo, p] of Object.entries(abs)) {
     if (tipo !== 'imgs') { rels.push(path.relative(carpeta, p).split(path.sep).join('/')); continue; }
-    let nombres = [];
-    try { nombres = fs.readdirSync(p).filter(n => integridad.PAGINA_SUELTA_RE.test(n)); } catch {}
-    for (const n of nombres) rels.push(path.relative(carpeta, path.join(p, n)).split(path.sep).join('/'));
+    for (const a of res.archivos) if (a.rel && a.kind === 'img') rels.push(path.relative(carpeta, path.join(p, a.rel.split('/').pop())).split(path.sep).join('/'));
   }
   // (para la cola: el nombre que se pidió, como siempre, con " (incompleto)" si algún formato salió así)
   const visto = config.sufijoIncompleto && Object.values(archivos).some(a => a.incompleto) ? ruta + SUFIJO : ruta;
@@ -1282,11 +1315,13 @@ async function marcarIncompleto({ ruta, serie, numero, paginas } = {}) {
 
 // ── El barrido del crudo ──
 // Al abrir el programa, el crudo que no se usa hace más de 30 días se borra, salvo el de un capítulo
-// incompleto (anotado así en su crudo o en el registro) o en la cola. Corre una vez, al abrir, y la cola no
-// arranca hasta que termina: nunca en medio de una descarga. "Borrar el crudo" (Ajustes) respeta lo mismo.
+// incompleto o en la cola. Corre una vez, al abrir, y la cola no arranca hasta que termina: nunca en medio
+// de una descarga. "Borrar el crudo" (Ajustes) respeta lo mismo.
+// Incompleto es lo que dice el registro hoy, no lo que dice el crudo: si el capítulo se completó después (desde
+// otro sitio, con otra dirección, a mano), su crudo ya no hace falta aunque haya quedado anotado 'incompleto'.
+// (Revisión del 07-12-2026: antes bastaba el 'incompleto' del crudo, y ese crudo no se borraba nunca.)
 function protegidoDelCrudo(c) {
   const m = c.manifiesto || {};
-  if (m.estado === 'incompleto') return true;
   if (m.url && cola.some(t => pendiente(t) && claveDe(t.url) === claveDe(m.url))) return true;
   const reg = m.serie ? entradaDe(m.serie, m.numero ?? null, m.ruta) : null;
   return !!(reg && reg.incompleto);
@@ -1576,6 +1611,9 @@ async function bajar(t) {
       return;
     }
     const escritos = res.archivos.filter(a => a.rel).map(a => a.rel);
+    // Las páginas que el armador no pudo usar salen del crudo: si alguna había llegado y no servía (una imagen que
+    // no se pudo leer o convertir), el próximo intento la vuelve a pedir en vez de reusarla
+    for (const k of res.failed || []) if (urls[k - 1]) await crudo.quitar(t.crudoDir, urls[k - 1]);
     // (si mientras bajaba se reintentó, lo de este intento sobra: el nuevo lo vuelve a escribir entero)
     if (t.vez !== vez) { borrarEscritos(o.carpeta, escritos); return; }
     t.archivos = escritos;
@@ -1636,7 +1674,9 @@ function cancelar() {
   for (const t of cola) {
     if (!pendiente(t) || t.cerrando) continue;
     cortarIntento(t);
-    cerrarCrudo(t.crudoDir, 'cortado');
+    // (solo el crudo del intento que estaba bajando: un reintento que todavía no empezó tiene anotado el del
+    // intento anterior, que quedó 'incompleto' y así se queda)
+    if (t.crudoDir && crudo.leerManifiesto(t.crudoDir)?.estado === 'bajando') cerrarCrudo(t.crudoDir, 'cortado');
     t.estado = 'cancelado';
     t.detalle = '';
   }

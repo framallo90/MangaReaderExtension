@@ -31,13 +31,25 @@
 //                     pedidos.armador[dirección] cuenta los pedidos de cada imagen con "Accept: image/*" (los
 //                     del armador; a la página se le entregan siempre). Lo que hace cada caso lo manda el
 //                     objeto `np` que devuelve iniciar:
-//                       hueco (6 páginas)   la 4.ª le da 404 al armador mientras np.falta
+//                       hueco (6 páginas)   la 4.ª le da 404 al armador mientras np.falta, y le contesta bien
+//                                           (200) con una página HTML de error mientras np.html
 //                       cable (10)          de la 6.ª a la 10.ª se le corta la conexión mientras np.cortada
 //                       largo (30)          al armador se le retienen las de más allá de np.largo
+//                       carga (8)           cada página es distinta (lleva "MR-pagina-N" adentro, para ver en qué
+//                                           orden quedaron); la 3.ª y la 6.ª no cargan en la página (404, solo a
+//                                           la página: el armador las recibe bien) mientras np.noCarga
 //                       diez (10), roto (6) salen siempre bien
 const http = require('http'), fs = require('fs'), path = require('path'), zlib = require('zlib');
 const FIXTURES = path.join(__dirname, '..', '..', 'tests', 'fixtures');
 const JPG = fs.readFileSync(path.join(FIXTURES, 'pagina.jpg'));     // 420×640
+// El mismo JPG con un comentario adentro (un segmento COM después del de JFIF): sigue siendo la misma imagen, y
+// se distingue por sus bytes
+function jpgConMarca(texto) {
+  const c = Buffer.from(texto, 'latin1'), seg = Buffer.from([0xFF, 0xFE, 0, 0]);
+  seg.writeUInt16BE(c.length + 2, 2);
+  const tras = JPG[2] === 0xFF && JPG[3] === 0xE0 ? 4 + JPG.readUInt16BE(4) : 2;
+  return Buffer.concat([JPG.subarray(0, tras), seg, c, JPG.subarray(tras)]);
+}
 
 const pagina = (titulo, cuerpo) => `<!doctype html><html lang="es"><head><meta charset="UTF-8"><title>${titulo}</title></head><body style="margin:0">${cuerpo}</body></html>`;
 const menu = '<nav><a href="/">Inicio</a> <a href="/directorio/">Directorio</a> <a href="/acerca">Acerca</a> <a href="/contacto">Contacto</a></nav>';
@@ -349,12 +361,12 @@ const serieG = (base, nombre) => pagina(`${nombre} – capítulos | Sitio de gal
 const capituloG = (nombre, n) => pagina(`${nombre} Capítulo ${n} | Sitio de galería`, menuGaleria + imagenes(`g/${slugDe(nombre)}/${n}`, false));
 
 // (0.12.0) Las páginas de cada capítulo de "no perder trabajo"
-const NP = { hueco: 6, cable: 10, largo: 30, diez: 10, roto: 6 };
+const NP = { hueco: 6, cable: 10, largo: 30, diez: 10, roto: 6, carga: 8 };
 
 function iniciar({ tapas = false, galeria = false, catalogo = null } = {}) {
   const pedidos = { sinReferer: 0, capitulos: {}, portada: 0, horas: {}, armador: {} };
   // (0.12.0) Lo que falla en los capítulos de "no perder trabajo" (ver arriba): de fábrica, nada
-  const np = { falta: false, cortada: false, largo: Infinity };
+  const np = { falta: false, cortada: false, largo: Infinity, noCarga: false, html: false };
   const delCatalogo = catalogo ? new Map(titulosDeCatalogo(catalogo).map(n => [slugDe(n), n])) : null;     // dirección → nombre
   const ocultos = new Set();          // (galería) los títulos que el sitio deja de mostrar
   // (0.10.4) Lo que una prueba puede retener: mientras `lento.pagina` es true, la página de
@@ -571,20 +583,24 @@ function iniciar({ tapas = false, galeria = false, catalogo = null } = {}) {
     }
     if (/^\/img\/perezosa\/\d\d\/\d\.jpg$/.test(u)) return enviar('image/jpeg', JPG);
     // (0.12.0) No perder trabajo: capítulos que cuentan lo que pide el armador (ver arriba)
-    m = u.match(/^\/leer\/np-(hueco|cable|largo|diez|roto)-(\d+)\/$/);
+    m = u.match(/^\/leer\/np-(hueco|cable|largo|diez|roto|carga)-(\d+)\/$/);
     if (m) {
       const imgs = Array.from({ length: NP[m[1]] }, (_, i) => `<img width="420" height="640" style="display:block" src="/img/np/${m[1]}/${m[2]}/${i + 1}.jpg">`);
       return html(pagina(`${m[1][0].toUpperCase() + m[1].slice(1)} Capítulo ${m[2]} | Sitio de prueba`, menu + imgs.join('\n')));
     }
-    m = u.match(/^\/img\/np\/(hueco|cable|largo|diez|roto)\/\d+\/(\d+)\.jpg$/);
+    m = u.match(/^\/img\/np\/(hueco|cable|largo|diez|roto|carga)\/\d+\/(\d+)\.jpg$/);
     if (m) {
-      if (req.headers.accept !== 'image/*') return enviar('image/jpeg', JPG);         // la página: siempre
-      const k = +m[2];
+      const k = +m[2], imagen = m[1] === 'carga' ? jpgConMarca(`MR-pagina-${k}`) : JPG;
+      if (req.headers.accept !== 'image/*') {                                         // la página: siempre, salvo
+        if (m[1] === 'carga' && (k === 3 || k === 6) && np.noCarga) return enviar('text/plain', 'no', 404);    // las que no cargan
+        return enviar('image/jpeg', imagen);
+      }
       pedidos.armador[u] = (pedidos.armador[u] || 0) + 1;
       if (m[1] === 'hueco' && k === 4 && np.falta) return enviar('text/plain', 'no', 404);
+      if (m[1] === 'hueco' && k === 4 && np.html) return enviar('text/html; charset=utf-8', '<!DOCTYPE html><html><body>Demasiados pedidos, probá más tarde</body></html>');
       if (m[1] === 'cable' && k >= 6 && np.cortada) return req.socket.destroy();     // la conexión se corta sin respuesta
       if (m[1] === 'largo' && k > np.largo) return retener(() => k > np.largo, () => enviar('image/jpeg', JPG));
-      return enviar('image/jpeg', JPG);
+      return enviar('image/jpeg', imagen);
     }
     // Un capítulo con un aviso en el medio (una imagen que lleva a otro sitio)
     if (u === '/leer/avisos-1/') {

@@ -1183,23 +1183,35 @@ module.exports = async function probar(api) {
       api.limpiar();
 
       // El crudo: el barrido de los 30 días (al abrir el programa) y "Borrar el crudo" (Ajustes) no tocan el de un
-      // capítulo incompleto ni el de uno que está en la cola
+      // capítulo incompleto ni el de uno que está en la cola. Incompleto es lo que dice el registro, no el crudo: el
+      // crudo que quedó anotado "incompleto" de un capítulo que después salió entero sí se borra (revisión del
+      // 07-12-2026: antes no se borraba nunca)
+      sitio.np.falta = true;
+      api.encolar([np('hueco', 92)], opc('Crudo'));          // incompleto de verdad: en el registro, y con su crudo
+      const crudo92 = estados(await api.colaVacia());
+      sitio.np.falta = false;
+      api.limpiar();
+      api.encolar([np('roto', 95)], opc('Crudo'));           // entero en el registro…
+      const crudo95 = estados(await api.colaVacia());
+      api.limpiar();
       const crudoDeMentira = async (n, estado) => {
         const d = crudoDe('Crudo', n);
-        await api.crudo.guardar(d, `${S}/img/np/roto/${n}/1.jpg`, JPG_DE_PRUEBA);
         api.crudo.anotar(d, { estado, url: `${S}/leer/np-roto-${n}/`, serie: 'Crudo', numero: n });
+        await api.crudo.guardar(d, `${S}/img/np/roto/${n}/1.jpg`, JPG_DE_PRUEBA);
         return d;
       };
-      const viejo = await crudoDeMentira(91, 'cortado'), incompleto = await crudoDeMentira(92, 'incompleto'), enLaCola = await crudoDeMentira(93, 'cortado');
+      const viejo = await crudoDeMentira(91, 'cortado'), incompleto = crudoDe('Crudo', 92), enLaCola = await crudoDeMentira(93, 'cortado');
+      const sobra = await crudoDeMentira(95, 'incompleto');   // …y un crudo suyo que quedó anotado 'incompleto' (de un intento de antes)
       api.simularEspacio(100);                              // (la cola en pausa: el 93 queda en la cola sin bajarse)
       api.encolar([np('roto', 93)], opc('Crudo'));
       await api.colaVacia();
       const quedan = (...ds) => ds.map(d => (fs.existsSync(d) ? 'queda' : 'borrado')).join(', ');
       api.barrerCrudoViejo(Date.now());
-      const hoy = quedan(viejo, incompleto, enLaCola);
+      const hoy = quedan(viejo, incompleto, enLaCola, sobra);
       api.barrerCrudoViejo(Date.now() + 31 * 86400000);
-      eq('el barrido de los 30 días: lo usado hoy no lo toca; a los 31 días borra el resto, salvo el de un capítulo incompleto y el de uno en la cola',
-        `hoy: ${hoy} · a los 31 días: ${quedan(viejo, incompleto, enLaCola)}`, 'hoy: queda, queda, queda · a los 31 días: borrado, queda, queda');
+      eq('el barrido de los 30 días: lo usado hoy no lo toca; a los 31 días borra el resto, salvo el de un capítulo incompleto (en el registro) y el de uno en la cola; el anotado "incompleto" de uno que el registro da por entero, sí',
+        `${crudo92} · ${crudo95} · hoy: ${hoy} · a los 31 días: ${quedan(viejo, incompleto, enLaCola, sobra)}`,
+        'Crudo/Crudo 0092 (incompleto): incompleto (5 páginas · no bajó la página 4) · Crudo/Crudo 0095: listo (6 páginas) · hoy: queda, queda, queda, queda · a los 31 días: borrado, queda, queda, borrado');
       const otro = await crudoDeMentira(94, 'cortado');
       const visto = api.verCrudo(), borrado = api.borrarCrudo();
       eq('"Borrar el crudo" (Ajustes): borra el que no está en la cola ni quedó incompleto, y dice cuánto liberó',
@@ -1208,7 +1220,7 @@ module.exports = async function probar(api) {
       api.cancelar();
       api.limpiar();
       api.simularEspacio(null);
-      for (const d of [incompleto, enLaCola]) api.crudo.borrar(d);
+      for (const d of [incompleto, enLaCola, sobra]) api.crudo.borrar(d);
 
       // El umbral de Ajustes
       eq('el umbral de espacio (Ajustes): lo que no es un número queda en 500 (también el cuadro vacío), se topea en un millón, y con 0 no se mide',
@@ -1276,11 +1288,88 @@ module.exports = async function probar(api) {
       api.limpiar();
       await en(`document.querySelector('#rcCerrar').click(); document.querySelector('#ajustes').open = false`);
 
+      // Sin "saltear", en imágenes sueltas y con la carpeta del capítulo ya bajada: lo nuevo va a una carpeta suya
+      // ("… (1)", como un PDF que ya existe). Hasta la revisión del 07-12-2026 se mezclaba con lo de antes
+      // ("pagina_001 (1).jpg"): la verificación contaba las páginas viejas, y "Reintentar" (que sin saltear borra
+      // lo que escribió el intento) borraba las páginas de antes.
+      const soloImgs = { pdf: false, cbz: false, imgs: true };
+      api.encolar([np('hueco', 3)], opc('Mezcla', soloImgs));
+      const mezcla1 = estados(await api.colaVacia());
+      api.limpiar();
+      const viejas = ls('Mezcla/Mezcla 0003');
+      api.guardarConfig({ sufijoIncompleto: false });
+      sitio.np.falta = true;
+      api.encolar([np('hueco', 3)], { ...opc('Mezcla', soloImgs), saltear: false });
+      const mezcla2 = estados(await api.colaVacia());
+      api.reintentar();
+      const mezcla3 = estados(await api.colaVacia());
+      eq('sin "saltear", en imágenes y con la carpeta del capítulo ya bajada: lo nuevo va a una carpeta suya ("… (1)"), y la de antes queda como estaba, también después de "Reintentar"',
+        `${mezcla1} · ${mezcla2} · ${mezcla3} · ${ls('Mezcla')} · la de antes: ${viejas === ls('Mezcla/Mezcla 0003') ? 'igual' : ls('Mezcla/Mezcla 0003')} · la nueva: ${ls('Mezcla/Mezcla 0003 (1)')}`,
+        'Mezcla/Mezcla 0003: listo (6 páginas) · Mezcla/Mezcla 0003: incompleto (5 páginas · no bajó la página 4) · Mezcla/Mezcla 0003: incompleto (5 páginas · 5 ya estaban bajadas · no bajó la página 4) · ' +
+        'Mezcla 0003 | Mezcla 0003 (1) · la de antes: igual · la nueva: pagina_001.jpg | pagina_002.jpg | pagina_003.jpg | pagina_005.jpg | pagina_006.jpg');
+      sitio.np.falta = false;
+      api.guardarConfig({ sufijoIncompleto: true });
+      api.limpiar();
+      api.crudo.borrar(crudoDe('Mezcla', 3));
+
+      // (revisión del 07-12-2026) Sembrar el crudo desde un archivo solo si se sabe qué página es cada una. Si la
+      // página no llegó a cargar la 3.ª y la 6.ª, el CBZ se armó con las otras seis (su 003 es la 4.ª): al reintentar,
+      // sus posiciones no son las de la lista de hoy, y no sirve para sembrar
+      sitio.np.noCarga = true;
+      api.encolar([np('carga', 1)], opc('Carga'));
+      const carga1 = estados(await api.colaVacia());
+      sitio.np.noCarga = false;
+      antes = foto();
+      api.reintentar();
+      const carga2 = estados(await api.colaVacia());
+      const enOrden = (rel) => { try { return integridad.imagenesDeZip(fs.readFileSync(path.join(tmp, ...rel.split('/')))).map(i => (i.datos.toString('latin1').match(/MR-pagina-(\d+)/) || [, '?'])[1]).join(','); } catch { return 'no está'; } };
+      eq('si la página no llegó a cargar la 3.ª y la 6.ª, al reintentar se piden esas dos y sale en orden (antes se sembraban del CBZ corto, corridas, y salía "entero" con páginas repetidas)',
+        `${carga1} · ${carga2} · pedidas de nuevo: ${pedidasDesde(antes, 'carga', 1, 8)} · ${ls('Carga')} · ${enOrden('Carga/Carga 0001.cbz')}`,
+        'Carga/Carga 0001 (incompleto): incompleto (6 páginas · 2 páginas no cargaron) · Carga/Carga 0001: listo (8 páginas · 6 ya estaban bajadas) · pedidas de nuevo: 3,6 · Carga 0001.cbz · 1,2,3,4,5,6,7,8');
+      api.limpiar();
+      // El mismo capítulo bajado de dos direcciones, en dos formatos: cada archivo siembra solo con lo de su propia
+      // dirección (el registro tiene una entrada por capítulo, con la dirección de la última bajada)
+      api.encolar([np('roto', 4)], opc('Cruce', soloImgs));
+      const cruce1 = estados(await api.colaVacia());
+      api.limpiar();
+      sitio.np.falta = true;
+      api.encolar([np('hueco', 4)], opc('Cruce'));
+      const cruce2 = estados(await api.colaVacia());
+      sitio.np.falta = false;
+      antes = foto();
+      api.reintentar();
+      eq('el mismo capítulo de dos direcciones (en imágenes de una; en CBZ de otra, sin la 4.ª): al completar el CBZ, la 4.ª se le pide a su sitio y no se saca de las imágenes de la otra dirección',
+        `${cruce1} · ${cruce2} · ${estados(await api.colaVacia())} · pedidas de nuevo: ${pedidasDesde(antes, 'hueco', 4, 6)} · ${ls('Cruce')}`,
+        'Cruce/Cruce 0004: listo (6 páginas) · Cruce/Cruce 0004 (incompleto): incompleto (5 páginas · no bajó la página 4) · Cruce/Cruce 0004: listo (6 páginas · 5 ya estaban bajadas) · pedidas de nuevo: 4 · Cruce 0004 | Cruce 0004.cbz');
+      api.limpiar();
+      // Un sitio que contesta bien (200) con una página de error en lugar de la imagen: no entra al crudo, el CBZ no
+      // pasa la verificación (esa entrada no es una imagen, aunque su CRC dé) y al reintentar se vuelve a pedir
+      sitio.np.html = true;
+      api.encolar([np('hueco', 5)], opc('Html'));
+      const html1 = estados(await api.colaVacia()), crudoHtml = enCrudo('Html', 5);
+      sitio.np.html = false;
+      antes = foto();
+      api.reintentar();
+      eq('el sitio contesta 200 con una página de error en lugar de la 4.ª: el CBZ no pasa la verificación, eso no queda en el crudo, y al reintentar se pide de nuevo',
+        `${html1} · ${crudoHtml} · ${estados(await api.colaVacia())} · pedidas de nuevo: ${pedidasDesde(antes, 'hueco', 5, 6)} · ${ls('Html')} · ${cbzEn('Html/Html 0005.cbz')}`,
+        'Html/Html 0005 (incompleto): incompleto (6 páginas · la verificación falló: Html 0005.cbz: la entrada 004.jpg no es una imagen) · 5 en el crudo, incompleto · ' +
+        'Html/Html 0005: listo (6 páginas · 5 ya estaban bajadas) · pedidas de nuevo: 4 · Html 0005.cbz · 6 páginas');
+      api.limpiar();
+      const conError = crudoDe('Html', 6);
+      api.crudo.anotar(conError, { estado: 'cortado', url: `${S}/leer/np-hueco-6/`, serie: 'Html', numero: 6 });
+      await api.crudo.guardar(conError, `${S}/img/np/hueco/6/4.jpg`, Buffer.from('<!DOCTYPE html><html><body>Demasiados pedidos, probá más tarde</body></html>'));
+      antes = foto();
+      api.encolar([np('hueco', 6)], opc('Html'));
+      eq('  y si una así ya estaba en el crudo (de antes de esta revisión), se saca y se pide de nuevo',
+        `${estados(await api.colaVacia())} · pedidas: ${pedidasDesde(antes, 'hueco', 6, 6)} · ${cbzEn('Html/Html 0006.cbz')}`, 'Html/Html 0006: listo (6 páginas) · pedidas: 1,2,3,4,5,6 · 6 páginas');
+      api.limpiar();
+      for (const [s, n] of [['Carga', 1], ['Cruce', 4], ['Html', 5], ['Html', 6]]) api.crudo.borrar(crudoDe(s, n));
+
       // (estas series no quedan para las pruebas que siguen, que cuentan lo que hay en el registro)
-      sitio.np.falta = sitio.np.cortada = false;
+      sitio.np.falta = sitio.np.cortada = sitio.np.noCarga = sitio.np.html = false;
       sitio.np.largo = Infinity;
-      for (const s of ['hueco', 'cable', 'diez', 'largo', 'roto', 'crudo']) api.quitarDelRegistro(s);
-      for (const d of ['Hueco', 'Cable', 'Diez', 'Largo', 'Roto', 'Crudo']) fs.rmSync(path.join(tmp, d), { recursive: true, force: true });
+      for (const s of ['hueco', 'cable', 'diez', 'largo', 'roto', 'crudo', 'mezcla', 'carga', 'cruce', 'html']) api.quitarDelRegistro(s);
+      for (const d of ['Hueco', 'Cable', 'Diez', 'Largo', 'Roto', 'Crudo', 'Mezcla', 'Carga', 'Cruce', 'Html']) fs.rmSync(path.join(tmp, d), { recursive: true, force: true });
     }
 
     // ── (0.11.0) La galería del sitio ──

@@ -11,6 +11,10 @@ const fs = require('fs'), path = require('path');
 const integridad = require('./integridad.js');
 
 const GUARDAR_TRAS = 2000;            // se escribe una vez, un rato después del último cambio
+// Cómo se lee (integridad.js): si cambia la regla, lo recordado con la de antes no vale y se vuelve a leer.
+// 2: la revisión del 07-12-2026 (una entrada que no es imagen, SVG, RAR con extensión de ZIP, los PDF que
+// aceptan los lectores, la firma de una carpeta con los nombres…).
+const LECTURA = 2;
 
 function crearVerificados({ archivo, PRUEBA }) {
   let mapa = null, lecturas = 0, temporizador = null;
@@ -21,9 +25,15 @@ function crearVerificados({ archivo, PRUEBA }) {
     if (PRUEBA) return;                                 // las pruebas arrancan sin nada y no escriben
     try {
       const datos = JSON.parse(fs.readFileSync(archivo(), 'utf8'));
-      for (const [k, v] of Object.entries(datos || {})) if (v && typeof v.firma === 'string' && v.lectura) mapa.set(k, v);
+      for (const [k, v] of Object.entries(datos || {})) if (v && v.v === LECTURA && typeof v.firma === 'string' && v.lectura) mapa.set(k, v);
     } catch {}
   }
+  // (lo que no se pudo leer, porque estaba tomado o sin conexión, no se recuerda: la próxima vez se lee)
+  const recordar = (k, firma, lectura) => {
+    if (lectura.noLeido) return;
+    mapa.set(k, { v: LECTURA, firma, lectura, cuando: new Date().toISOString() });
+    escribirLuego();
+  };
   function escribir() {
     clearTimeout(temporizador);
     temporizador = null;
@@ -48,7 +58,7 @@ function crearVerificados({ archivo, PRUEBA }) {
       lecturas++;
       lectura = await integridad.leer(ruta);
       // (si mientras se leía cambió, no se recuerda: la próxima vez se lee de nuevo)
-      if (await integridad.firmaDe(ruta) === firma) { mapa.set(k, { firma, lectura, cuando: new Date().toISOString() }); escribirLuego(); }
+      if (await integridad.firmaDe(ruta) === firma) recordar(k, firma, lectura);
     }
     return integridad.veredicto(lectura, esperadas);
   }
@@ -56,10 +66,10 @@ function crearVerificados({ archivo, PRUEBA }) {
   async function anotar(ruta, lectura) {
     cargar();
     const firma = await integridad.firmaDe(ruta);
-    if (firma) { mapa.set(clave(ruta), { firma, lectura, cuando: new Date().toISOString() }); escribirLuego(); }
+    if (firma && lectura) recordar(clave(ruta), firma, lectura);
   }
   function olvidar(ruta) { cargar(); if (mapa.delete(clave(ruta))) escribirLuego(); }
   return { revisar, anotar, olvidar, escribir, lecturas: () => lecturas, cuantos: () => { cargar(); return mapa.size; } };
 }
 
-module.exports = { crearVerificados };
+module.exports = { crearVerificados, LECTURA };
