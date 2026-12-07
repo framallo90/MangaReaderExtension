@@ -7,6 +7,8 @@ const { iniciar } = require('./sitio');
 const { iniciarProxy } = require('./proxy');
 const { probarFreno } = require('./freno');
 const { probarGaleria } = require('./galeria');
+// (0.12.0) la lectura de los archivos por dentro, y una imagen de verdad para los archivos de prueba
+const { probarIntegridad, integridad, JPG: JPG_DE_PRUEBA } = require('./integridad');
 const { pdfPages, zipNames } = require('../../tests/navegador');
 const dormir = (ms) => new Promise(r => setTimeout(r, ms));
 // Un freno de un minuto, leído en ms o en segundos ("sigo en 58 s")
@@ -37,6 +39,9 @@ module.exports = async function probar(api) {
 
     console.log('\n── La galería del sitio: las reglas del recorrido (en Node, con un sitio de mentira)');
     await probarGaleria(eq);
+
+    console.log('\n── No perder trabajo: los archivos leídos por dentro, lo ya verificado y el crudo (en Node)');
+    await probarIntegridad(eq);
 
     console.log('\n── Explorar: catálogo → serie → capítulo');
     const cat = await api.analizar(S + '/');
@@ -140,7 +145,9 @@ module.exports = async function probar(api) {
     console.log('\n── Lo que ya está en la carpeta');
     // Una serie "Gama" bajada a medias y de varias maneras: en su carpeta, en otra que se llama
     // casi igual, con una plantilla (en la carpeta de su tomo) y como imágenes sueltas
-    const poner = (rel) => { const f = path.join(tmp, ...rel.split('/')); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, 'x'); };
+    // (desde la 0.12.0 saltear mira los archivos por dentro: tienen que ser un PDF, un CBZ y una imagen de verdad)
+    const deVerdad = { '.pdf': fs.readFileSync(path.join(tmp, 'Alfa', 'Alfa 0001.pdf')), '.cbz': fs.readFileSync(path.join(tmp, 'Alfa', 'Alfa 0001.cbz')), '.jpg': JPG_DE_PRUEBA };
+    const poner = (rel) => { const f = path.join(tmp, ...rel.split('/')); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, deVerdad[path.extname(f)] || 'x'); };
     for (const rel of ['Gama/Gama 0001.pdf', 'Gama Manga/Gama Manga 0002.pdf', 'Gama/Tomo 2/Gama 0003 - Capítulo 3.cbz', 'Gama/Gama 0004/pagina_001.jpg', 'Gama Dos/Gama Dos 0005.pdf']) poner(rel);
     const soloPdf = { pdf: true, cbz: false, imgs: false };
     const enPdf = api.revisarDisco({ serie: 'Gama', numeros: [1, 2, 3, 4, 5, 6], carpeta: tmp, formatos: soloPdf });
@@ -189,8 +196,9 @@ module.exports = async function probar(api) {
     eq('  el aviso de fin de cola lo cuenta', api.ultimoAviso(), '2 con problemas');
     api.olvidarEsperas();            // (el minuto entero se comprueba en la interfaz, más abajo, sin esperarlo)
     eq('reintentar: vuelve a la cola todo lo que no terminó bien', api.reintentar(), 2);
-    eq('  el incompleto sale entero y no queda un archivo repetido al lado', estados(await api.colaVacia()) + ' · ' + ls('Inestable') + ' · ' + pdfPages(path.join(tmp, 'Inestable', 'Inestable 0001.pdf')),
-      'No existe: falló (La página respondió HTTP 404) ; Inestable/Inestable 0001: listo (6 páginas) · Inestable 0001.pdf · 6 × 420x640');
+    // (0.12.0) las 5 que habían llegado antes del corte quedaron en el crudo: el reintento no las vuelve a pedir
+    eq('  el incompleto sale entero, sin volver a pedir lo que ya había llegado, y no queda un archivo repetido al lado', estados(await api.colaVacia()) + ' · ' + ls('Inestable') + ' · ' + pdfPages(path.join(tmp, 'Inestable', 'Inestable 0001.pdf')),
+      'No existe: falló (La página respondió HTTP 404) ; Inestable/Inestable 0001: listo (6 páginas · 5 ya estaban bajadas) · Inestable 0001.pdf · 6 × 420x640');
     eq('  al séptimo pedido el sitio la entrega', horas('/img/inestable/1/3.jpg').length, 7);
     eq('  y el aviso de fin de cola', api.ultimoAviso(), '1 guardado · 1 con problemas');
     api.limpiar();
@@ -316,7 +324,7 @@ module.exports = async function probar(api) {
     for (const rel of ['Mangas/Gama/Gama 0007.pdf', 'Mangas/Gama/Capítulo 8.pdf', 'Mangas/Gama/Gama Tomo 9.pdf', 'Comics/Zeta/notas.txt']) {
       const f = path.join(coleccion, ...rel.split('/'));
       fs.mkdirSync(path.dirname(f), { recursive: true });
-      fs.writeFileSync(f, 'x');
+      fs.writeFileSync(f, deVerdad[path.extname(f)] || 'x');
     }
     temporales.push(coleccion);
     api.guardarConfig({ bibliotecas: [coleccion] });
@@ -522,6 +530,7 @@ module.exports = async function probar(api) {
     eq('  al entrar a un título, su nombre queda puesto como serie', await en(`document.querySelector('#serie').value + ' ' + document.querySelector('#serie').classList.contains('auto')`), 'Alfa true');
     eq('  y la lista marca los capítulos que ya están en la carpeta y dice cuáles faltan', await en(`document.querySelector('#enDiscoTexto').textContent + ' · ' + [...document.querySelectorAll('#lista .fila')].map(f => f.querySelector('.num').textContent + (f.querySelector('.esta') ? '✔' : '')).join(' ')`),
       'Ya tenés 2 de 4. Te faltan: 3–4. · 1✔ 2✔ 3 4');
+    eq('  (0.12.0) y en esa barra ofrece revisar por dentro los archivos de la serie', await en(`[...document.querySelectorAll('#enDiscoBotones button')].map(b => b.textContent).filter(t => t === 'Revisar carpeta').length`), 1);
     await en(`document.querySelector('#marcarFaltan').click()`);
     eq('  "Marcar los que faltan" tilda justo esos', await en(`[...document.querySelectorAll('#lista .fila')].map(f => f.querySelector('input').checked ? f.querySelector('.num').textContent : '').join('') + ' · ' + document.querySelector('#descargar').textContent`), '34 · Descargar 2 capítulos');
     await en(`document.querySelector('#ninguno').click()`);
@@ -878,7 +887,7 @@ module.exports = async function probar(api) {
       proxy.fijarReglas([]);
       await dormir(1100);
       api.reintentar();
-      eq('  y al reintentar baja entero', `${estados(await api.colaVacia())} · ${ls('Cache')}`, 'Cache/Cache 0002: listo (6 páginas) · Cache 0001.pdf | Cache 0002.pdf');
+      eq('  y al reintentar baja entero (las 5 que habían llegado, del crudo)', `${estados(await api.colaVacia())} · ${ls('Cache')}`, 'Cache/Cache 0002: listo (6 páginas · 5 ya estaban bajadas) · Cache 0001.pdf | Cache 0002.pdf');
       api.limpiar();
     } finally {
       await api.usarProxy(null);
@@ -949,7 +958,8 @@ module.exports = async function probar(api) {
     api.demorarGuardado(0);
     eq('  con imágenes sueltas: lo que el intento viejo alcanzó a escribir se borra antes de que salga el nuevo, y al final están las 6, sin ningún "(1)"',
       `escritas antes del corte: ${antesDelCorte >= 2 ? '2 o más' : antesDelCorte} · al salir el nuevo: ${despuesDelCorte} · se cerró ${enMenosDe2(corte3)} · ${estados(await api.colaVacia())} · ${ls('Lento/Lento 0003')}`,
-      'escritas antes del corte: 2 o más · al salir el nuevo: 0 · se cerró en menos de 2 s · Lento/Lento 0003: listo (6 páginas) · pagina_001.jpg | pagina_002.jpg | pagina_003.jpg | pagina_004.jpg | pagina_005.jpg | pagina_006.jpg');
+      // (0.12.0: las 6 habían llegado antes del corte y quedaron en el crudo; el intento nuevo no las vuelve a pedir)
+      'escritas antes del corte: 2 o más · al salir el nuevo: 0 · se cerró en menos de 2 s · Lento/Lento 0003: listo (6 páginas · 6 ya estaban bajadas) · pagina_001.jpg | pagina_002.jpg | pagina_003.jpg | pagina_004.jpg | pagina_005.jpg | pagina_006.jpg');
     api.limpiar();
     // Cancelar solo, sin reintentar, con las imágenes a medio escribir: no queda nada del capítulo, ni su carpeta
     api.demorarGuardado(500);
@@ -984,6 +994,294 @@ module.exports = async function probar(api) {
     // (estas series no quedan para las pruebas que siguen, que cuentan lo que hay en el registro)
     for (const s of ['proxy', 'directo', 'cache', 'lento']) api.quitarDelRegistro(s);
     for (const d of ['Proxy', 'Directo', 'Corte', 'Cache', 'Lento']) fs.rmSync(path.join(tmp, d), { recursive: true, force: true });
+
+    // ── (0.12.0) No perder trabajo ──
+    // Cada capítulo se cuenta antes de escribirlo y se verifica después de escrito; lo bajado queda en el crudo
+    // hasta que sale entero (un reintento, una pausa por espacio o "Bajar lo que falta" no lo vuelven a pedir);
+    // lo que sale con páginas de menos lleva " (incompleto)"; saltear mira los archivos por dentro. Los capítulos
+    // son los /leer/np-*/ del sitio de prueba, que cuentan los pedidos del armador (sitio.pedidos.armador). Las
+    // cinco pruebas del plan van numeradas; después, Ajustes, "Marcar incompleto", el crudo y la interfaz.
+    console.log('\n── No perder trabajo');
+    {
+      const np = (caso, n) => ({ url: `${S}/leer/np-${caso}-${n}/`, texto: `Capítulo ${n}`, numero: n });
+      const soloCbz = { pdf: false, cbz: true, imgs: false };
+      const opc = (serie, formatos = soloCbz) => ({ carpeta: tmp, serie, formatos });
+      const host = new URL(S).host;
+      const crudoDe = (serie, n) => api.crudo.carpetaDe({ sitio: host, serie, capitulo: String(n) });
+      const enCrudo = (serie, n) => { const d = crudoDe(serie, n); return fs.existsSync(d) ? `${api.crudo.cuantas(d)} en el crudo, ${api.crudo.leerManifiesto(d)?.estado}` : 'sin crudo'; };
+      // Qué páginas de un capítulo volvió a pedir el armador desde una foto de los pedidos
+      const foto = () => ({ ...sitio.pedidos.armador });
+      const pedidasDesde = (antes, caso, n, total) => Array.from({ length: total }, (_, i) => `/img/np/${caso}/${n}/${i + 1}.jpg`)
+        .map((u, i) => ((sitio.pedidos.armador[u] || 0) > (antes[u] || 0) ? i + 1 : 0)).filter(Boolean).join(',') || 'ninguna';
+      const deA = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i).join(',');
+      // Un CBZ leído por dentro: cuántas páginas enteras tiene, o qué tiene de malo
+      const cbzEn = (rel) => { try { const l = integridad.leerZip(fs.readFileSync(path.join(tmp, ...rel.split('/')))); return l.roto ? 'roto: ' + l.roto : `${l.paginas} páginas`; } catch { return 'no está'; } };
+      const regDe = (clave, n) => api.registro().find(r => r.clave === clave && r.numero === n);
+      const sinDisco = (t) => String(t).replace(/en [A-Z]:\\/g, 'en X:\\');
+      const pausa = () => sinDisco(api.pausa()?.texto || 'sin pausa');
+      let antes;
+
+      // 1. Un capítulo con páginas de menos no se escribe como entero
+      sitio.np.falta = true;                                // la 4.ª página le da 404 al armador
+      api.encolar([np('hueco', 1)], opc('Hueco', { pdf: true, cbz: true, imgs: false }));
+      eq('prueba 1 · a un capítulo de 6 le falta una página (la 4.ª le da 404 al armador): no se escribe como entero; el PDF y el CBZ llevan " (incompleto)"',
+        `${estados(await api.colaVacia())} · ${ls('Hueco')} · CBZ: ${cbzEn('Hueco/Hueco 0001 (incompleto).cbz')} · PDF: ${pdfPages(path.join(tmp, 'Hueco', 'Hueco 0001 (incompleto).pdf'))}`,
+        'Hueco/Hueco 0001 (incompleto): incompleto (5 páginas · no bajó la página 4) · Hueco 0001 (incompleto).cbz | Hueco 0001 (incompleto).pdf · CBZ: 5 páginas · PDF: 5 × 420x640');
+      const h1 = regDe('hueco', 1), dh1 = api.revisarDisco({ serie: 'Hueco', numeros: [1], carpeta: tmp, formatos: soloCbz });
+      eq('  en el registro queda incompleto, con las 6 que tiene que tener y cuál le falta; la lista de capítulos no lo da por tenido; el historial lo cuenta',
+        `${h1?.incompleto} · esperadas ${h1?.esperadas} · faltan ${h1?.faltan} · tengo ${dh1.tengo.length}, incompletos ${dh1.incompletos}, faltan ${dh1.faltan} · historial: ${api.verRegistro().find(s => s.clave === 'hueco')?.incompletos} incompleto`,
+        'true · esperadas 6 · faltan 4 · tengo 0, incompletos 1, faltan 1 · historial: 1 incompleto');
+      eq('  lo que bajó queda en el crudo', enCrudo('Hueco', 1), '5 en el crudo, incompleto');
+      sitio.np.falta = false;
+      antes = foto();
+      api.reintentar();
+      eq('  al reintentar con el sitio sano: el armador pide solo la que faltaba; los dos salen enteros, sin el sufijo; el crudo se borra y el registro queda entero',
+        `${estados(await api.colaVacia())} · pedidas de nuevo: ${pedidasDesde(antes, 'hueco', 1, 6)} · ${ls('Hueco')} · CBZ: ${cbzEn('Hueco/Hueco 0001.cbz')} · PDF: ${pdfPages(path.join(tmp, 'Hueco', 'Hueco 0001.pdf'))} · ${enCrudo('Hueco', 1)} · ${regDe('hueco', 1)?.incompleto ? 'incompleto' : 'entero'}`,
+        'Hueco/Hueco 0001: listo (6 páginas · 5 ya estaban bajadas) · pedidas de nuevo: 4 · Hueco 0001.cbz | Hueco 0001.pdf · CBZ: 6 páginas · PDF: 6 × 420x640 · sin crudo · entero');
+      api.limpiar();
+      // La verificación corre antes de poner el nombre y de borrar el crudo: si lo escrito no quedó igual a lo que se
+      // armó (un disco o una carpeta de Drive que falla al escribir), el archivo queda con el sufijo y el crudo se conserva
+      api.estropearAlEscribir(1);                           // el CBZ queda con un byte cambiado en el disco
+      api.encolar([np('roto', 7)], opc('Roto'));
+      eq('si lo escrito no queda igual a lo que se armó (un byte cambiado en el disco): la verificación lo ve; queda " (incompleto)", así en el registro, y el crudo se conserva',
+        `${estados(await api.colaVacia())} · ${ls('Roto')} · ${regDe('roto', 7)?.incompleto} · ${enCrudo('Roto', 7)}`,
+        'Roto/Roto 0007 (incompleto): incompleto (6 páginas · la verificación falló: Roto 0007.cbz no quedó igual a lo que se armó) · Roto 0007 (incompleto).cbz · true · 6 en el crudo, incompleto');
+      antes = foto();
+      api.reintentar();
+      eq('  al reintentar sale entero sin pedirle nada al sitio (las 6 estaban en el crudo) y reemplaza al estropeado',
+        `${estados(await api.colaVacia())} · pedidas de nuevo: ${pedidasDesde(antes, 'roto', 7, 6)} · ${ls('Roto')} · ${cbzEn('Roto/Roto 0007.cbz')} · ${enCrudo('Roto', 7)}`,
+        'Roto/Roto 0007: listo (6 páginas · 6 ya estaban bajadas) · pedidas de nuevo: ninguna · Roto 0007.cbz · 6 páginas · sin crudo');
+      api.limpiar();
+      fs.rmSync(path.join(tmp, 'Roto'), { recursive: true, force: true });
+      api.quitarDelRegistro('roto');
+
+      // 2. Un CBZ cortado a mano se detecta y se repara bajando solo lo que falta
+      api.encolar([np('diez', 1)], opc('Diez'));
+      eq('prueba 2 · un capítulo de 10, entero', `${estados(await api.colaVacia())} · ${cbzEn('Diez/Diez 0001.cbz')}`, 'Diez/Diez 0001: listo (10 páginas) · 10 páginas');
+      api.limpiar();
+      const diez1 = path.join(tmp, 'Diez', 'Diez 0001.cbz'), bytes1 = fs.readFileSync(diez1);
+      fs.writeFileSync(diez1, bytes1.subarray(0, Math.floor(bytes1.length * 0.6)));          // cortado a mano: le falta el final
+      const sanas = integridad.imagenesDeZip(fs.readFileSync(diez1)).length;
+      const rev = await api.revisarCarpeta({ serie: 'Diez' });
+      eq('  cortado a mano (sin el 40 % del final): "Revisar carpeta" lo da por roto, dice cuántas páginas quedaron enteras y sabe de dónde se bajó',
+        `${rev.total} archivo · ${rev.problemas.map(p => `${p.nombre}: ${p.estado} (${p.detalle}) · ${p.url.replace(S, '')}`).join(' | ')} · entre 1 y 9 enteras: ${sanas >= 1 && sanas <= 9}`,
+        `1 archivo · Diez/Diez 0001.cbz: roto (está cortado: le falta el final · ${sanas} páginas enteras) · /leer/np-diez-1/ · entre 1 y 9 enteras: true`);
+      antes = foto();
+      eq('  "Bajar lo que falta" lo pone en la cola', api.encolarReparacion(rev.problemas.map(p => ({ ...p, serie: 'Diez' }))), 1);
+      eq('  y se repara bajando solo lo que no estaba entero (lo entero sale del archivo roto): queda entero, con el mismo nombre y en el mismo lugar',
+        `${estados(await api.colaVacia())} · pedidas de nuevo: ${pedidasDesde(antes, 'diez', 1, 10)} · ${ls('Diez')} · ${cbzEn('Diez/Diez 0001.cbz')}`,
+        `Diez 0001: listo (10 páginas · ${sanas} ya estaban bajadas) · pedidas de nuevo: ${deA(sanas + 1, 10)} · Diez 0001.cbz · 10 páginas`);
+      api.limpiar();
+      const otraVez = await api.revisarCarpeta({ serie: 'Diez' }), deNuevo = await api.revisarCarpeta({ serie: 'Diez', deNuevo: true });
+      eq('  revisar otra vez: está bien, y no se vuelve a leer (quedó anotado al verificarlo); con "revisar todo de nuevo", sí',
+        `${otraVez.bien} bien, ${otraVez.problemas.length} con problemas, leídos ${otraVez.leidos} · de nuevo: leídos ${deNuevo.leidos}`, '1 bien, 0 con problemas, leídos 0 · de nuevo: leídos 1');
+
+      // 3. Un reintento después de un corte de red no vuelve a pedir lo que ya está en el crudo
+      sitio.np.cortada = true;                              // de la 6.ª a la 10.ª se le corta la conexión al armador
+      api.encolar([np('cable', 1)], opc('Cable'));
+      eq('prueba 3 · se corta la conexión en las últimas 5 de 10 páginas: queda incompleto, y lo que llegó, en el crudo',
+        `${estados(await api.colaVacia())} · ${enCrudo('Cable', 1)}`, 'Cable/Cable 0001 (incompleto): incompleto (5 páginas · no bajaron 5 páginas) · 5 en el crudo, incompleto');
+      sitio.np.cortada = false;
+      antes = foto();
+      api.reintentar();
+      eq('  al reintentar con la red de vuelta no pide de nuevo lo del crudo: de la 1 a la 5, ningún pedido; sale entero',
+        `${estados(await api.colaVacia())} · pedidas de nuevo: ${pedidasDesde(antes, 'cable', 1, 10)} · ${ls('Cable')} · ${cbzEn('Cable/Cable 0001.cbz')}`,
+        'Cable/Cable 0001: listo (10 páginas · 5 ya estaban bajadas) · pedidas de nuevo: 6,7,8,9,10 · Cable 0001.cbz · 10 páginas');
+      api.limpiar();
+
+      // 4. Con el disco bajo el umbral, la cola se pausa
+      api.simularEspacio(100);                              // 100 MB libres (el mínimo de fábrica es 500)
+      antes = foto();
+      api.encolar([np('diez', 2)], opc('Diez'));
+      await api.colaVacia();
+      eq('prueba 4 · con 100 MB libres, lo que se encola queda en la cola, en pausa y con el aviso, sin pedirle nada al sitio',
+        `${estados(api.verCola())} · ${pausa()} · pedidas: ${pedidasDesde(antes, 'diez', 2, 10)}`,
+        'Capítulo 2: en cola · La cola está en pausa: quedan 100 MB libres en X:\\ (el mínimo es 500 MB). Liberá espacio y tocá "Seguir" (o "Seguir igual", que no vuelve a medir hasta que termine la cola). · pedidas: ninguna');
+      eq('  "Seguir" sin haber liberado espacio: vuelve a medir y sigue en pausa', `${api.seguirCola().pausada} · ${estados(api.verCola())}`, 'true · Capítulo 2: en cola');
+      api.simularEspacio(100000);
+      eq('  con espacio, "Seguir" lo baja y el aviso se va', `${api.seguirCola().pausada} · ${estados(await api.colaVacia())} · ${pausa()}`, 'false · Diez/Diez 0002: listo (10 páginas) · sin pausa');
+      api.limpiar();
+      // En medio de un capítulo: se mide cada 10 páginas; si falta, se corta ahí y queda "pausado por espacio"
+      sitio.np.largo = 0;                                   // el armador espera: todavía no se le entrega ninguna
+      api.encolar([np('largo', 1)], opc('Largo'));
+      await esperarQue(() => api.verCola()[0]?.estado === 'bajando', 'el armador bajando las páginas');
+      api.simularEspacio(100);
+      sitio.np.largo = 10;                                  // se le entregan las 10 primeras
+      await esperarQue(() => api.verCola()[0]?.estado === 'pausado por espacio', 'la pausa por espacio');
+      await api.colaVacia();
+      eq('  en medio de un capítulo de 30: en la página 10 mide, corta ahí y queda "pausado por espacio", diciendo dónde cortó; lo bajado queda en el crudo',
+        `${sinDisco(estados(api.verCola()))} · ${enCrudo('Largo', 1)}`,
+        'Largo/Largo 0001: pausado por espacio (quedan 100 MB libres en X:\\ (el mínimo es 500 MB) · corté en la página 10 de 30: lo bajado quedó guardado y no se vuelve a pedir) · 10 en el crudo, cortado');
+      api.simularEspacio(100000);
+      sitio.np.largo = Infinity;
+      const veces10 = () => Array.from({ length: 10 }, (_, i) => sitio.pedidos.armador[`/img/np/largo/1/${i + 1}.jpg`] || 0);
+      eq('  con espacio, "Seguir" lo retoma: de la 1 a la 10 no se vuelven a pedir (una sola vez cada una) y sale entero',
+        `${api.seguirCola().pausada} · ${estados(await api.colaVacia())} · ${veces10().every(v => v === 1) ? 'una vez cada una' : veces10().join(',')} · ${cbzEn('Largo/Largo 0001.cbz')}`,
+        'false · Largo/Largo 0001: listo (30 páginas · 10 ya estaban bajadas) · una vez cada una · 30 páginas');
+      api.limpiar();
+      // "Seguir igual": sigue sin medir hasta que se vacía la cola
+      api.simularEspacio(100);
+      api.encolar([np('diez', 3)], opc('Diez'));
+      await api.colaVacia();
+      const igual = api.seguirCola({ igual: true });
+      const conIgual = estados(await api.colaVacia());
+      api.limpiar();
+      api.encolar([np('diez', 4)], opc('Diez'));
+      await api.colaVacia();
+      eq('  "Seguir igual" baja aunque siga habiendo poco espacio; cuando la cola se vacía, se vuelve a medir',
+        `${igual.pausada} · ${conIgual} · después: ${estados(api.verCola())}, ${api.pausa() ? 'en pausa' : 'sin pausa'}`,
+        'false · Diez/Diez 0003: listo (10 páginas) · después: Capítulo 4: en cola, en pausa');
+      api.cancelar();
+      api.limpiar();
+      api.simularEspacio(null);
+
+      // 5. Saltear no saltea un archivo roto
+      api.encolar([np('roto', 1)], opc('Roto'));
+      await api.colaVacia();
+      api.limpiar();
+      const roto1 = fs.readFileSync(path.join(tmp, 'Roto', 'Roto 0001.cbz'));
+      fs.writeFileSync(path.join(tmp, 'Roto', 'Roto 0002.cbz'), roto1.subarray(0, Math.floor(roto1.length / 2)));     // roto, con su nombre
+      fs.writeFileSync(path.join(tmp, 'Roto', 'Roto 0003 (incompleto).cbz'), roto1);                                   // entero por dentro, pero marcado
+      fs.writeFileSync(path.join(tmp, 'Roto', 'Capítulo 4.cbz'), roto1.subarray(0, 1000));                              // roto, con otro nombre
+      api.encolar([1, 2, 3, 4].map(n => np('roto', n)), opc('Roto'));
+      eq('prueba 5 · saltear: el entero se saltea; uno roto con su nombre, uno marcado " (incompleto)" y uno roto con otro nombre no',
+        estados(await api.colaVacia()),
+        'Roto/Roto 0001: ya estaba (ya está en la carpeta) ; Roto/Roto 0002: listo (6 páginas) ; Roto/Roto 0003: listo (6 páginas) ; Roto/Roto 0004: listo (6 páginas)');
+      eq('  el roto y el marcado (que se llaman como el capítulo) quedan reemplazados por los nuevos; el de otro nombre no se toca',
+        `${ls('Roto')} · ${[2, 3, 4].map(n => cbzEn(`Roto/Roto 000${n}.cbz`)).join(', ')} · ${cbzEn('Roto/Capítulo 4.cbz').slice(0, 4)}`,
+        'Capítulo 4.cbz | Roto 0001.cbz | Roto 0002.cbz | Roto 0003.cbz | Roto 0004.cbz · 6 páginas, 6 páginas, 6 páginas · roto');
+      api.limpiar();
+
+      // Con el sufijo apagado (Ajustes): lo incompleto queda con su nombre, pero así en el registro
+      api.guardarConfig({ sufijoIncompleto: false });
+      sitio.np.falta = true;
+      api.encolar([np('hueco', 2)], opc('Hueco'));
+      const sinSufijo = estados(await api.colaVacia());
+      const dh2 = api.revisarDisco({ serie: 'Hueco', numeros: [1, 2], carpeta: tmp, formatos: soloCbz });
+      eq('sin el sufijo (Ajustes): lo que sale con páginas de menos queda con su nombre, pero anotado incompleto; la lista no lo da por tenido',
+        `${sinSufijo} · ${ls('Hueco')} · tengo ${dh2.tengo}, incompletos ${dh2.incompletos}`,
+        'Hueco/Hueco 0002: incompleto (5 páginas · no bajó la página 4) · Hueco 0001.cbz | Hueco 0001.pdf | Hueco 0002.cbz · tengo 1, incompletos 2');
+      sitio.np.falta = false;
+      api.reintentar();
+      eq('  y saltear no lo da por bajado: al reintentar lo completa (con lo del crudo) y lo reemplaza',
+        `${estados(await api.colaVacia())} · ${ls('Hueco')} · ${cbzEn('Hueco/Hueco 0002.cbz')} · ${regDe('hueco', 2)?.incompleto ? 'incompleto' : 'entero'}`,
+        'Hueco/Hueco 0002: listo (6 páginas · 5 ya estaban bajadas) · Hueco 0001.cbz | Hueco 0001.pdf | Hueco 0002.cbz · 6 páginas · entero');
+      api.guardarConfig({ sufijoIncompleto: true });
+      api.limpiar();
+
+      // "Marcar incompleto" a mano
+      const marcado = await api.marcarIncompleto({ ruta: path.join(tmp, 'Roto', 'Roto 0001.cbz'), serie: 'Roto', numero: 1, paginas: 6 });
+      const dr = api.revisarDisco({ serie: 'Roto', numeros: [1, 2], carpeta: tmp, formatos: soloCbz });
+      eq('"Marcar incompleto": el archivo lleva " (incompleto)" y el registro lo anota; la lista ya no lo da por tenido',
+        `${path.basename(marcado)} · ${regDe('roto', 1)?.incompleto} · tengo ${dr.tengo}, incompletos ${dr.incompletos}`,
+        'Roto 0001 (incompleto).cbz · true · tengo 2, incompletos 1');
+      antes = foto();
+      api.encolar([np('roto', 1)], opc('Roto'));
+      eq('  y saltear no lo saltea: lo baja entero (sin reusar sus páginas: no se sabe cuáles le faltan) y le saca el sufijo',
+        `${estados(await api.colaVacia())} · pedidas de nuevo: ${pedidasDesde(antes, 'roto', 1, 6)} · ${ls('Roto').split(' | ').filter(n => n.includes('0001')).join(' | ')}`,
+        'Roto/Roto 0001: listo (6 páginas) · pedidas de nuevo: 1,2,3,4,5,6 · Roto 0001.cbz');
+      api.limpiar();
+
+      // El crudo: el barrido de los 30 días (al abrir el programa) y "Borrar el crudo" (Ajustes) no tocan el de un
+      // capítulo incompleto ni el de uno que está en la cola
+      const crudoDeMentira = async (n, estado) => {
+        const d = crudoDe('Crudo', n);
+        await api.crudo.guardar(d, `${S}/img/np/roto/${n}/1.jpg`, JPG_DE_PRUEBA);
+        api.crudo.anotar(d, { estado, url: `${S}/leer/np-roto-${n}/`, serie: 'Crudo', numero: n });
+        return d;
+      };
+      const viejo = await crudoDeMentira(91, 'cortado'), incompleto = await crudoDeMentira(92, 'incompleto'), enLaCola = await crudoDeMentira(93, 'cortado');
+      api.simularEspacio(100);                              // (la cola en pausa: el 93 queda en la cola sin bajarse)
+      api.encolar([np('roto', 93)], opc('Crudo'));
+      await api.colaVacia();
+      const quedan = (...ds) => ds.map(d => (fs.existsSync(d) ? 'queda' : 'borrado')).join(', ');
+      api.barrerCrudoViejo(Date.now());
+      const hoy = quedan(viejo, incompleto, enLaCola);
+      api.barrerCrudoViejo(Date.now() + 31 * 86400000);
+      eq('el barrido de los 30 días: lo usado hoy no lo toca; a los 31 días borra el resto, salvo el de un capítulo incompleto y el de uno en la cola',
+        `hoy: ${hoy} · a los 31 días: ${quedan(viejo, incompleto, enLaCola)}`, 'hoy: queda, queda, queda · a los 31 días: borrado, queda, queda');
+      const otro = await crudoDeMentira(94, 'cortado');
+      const visto = api.verCrudo(), borrado = api.borrarCrudo();
+      eq('"Borrar el crudo" (Ajustes): borra el que no está en la cola ni quedó incompleto, y dice cuánto liberó',
+        `${quedan(incompleto, enLaCola, otro)} · ${visto.protegidos >= 2 ? 'dos o más protegidos' : visto.protegidos} · ${borrado.borrados >= 1} · ${/ MB$/.test(borrado.liberado)}`,
+        'queda, queda, borrado · dos o más protegidos · true · true');
+      api.cancelar();
+      api.limpiar();
+      api.simularEspacio(null);
+      for (const d of [incompleto, enLaCola]) api.crudo.borrar(d);
+
+      // El umbral de Ajustes
+      eq('el umbral de espacio (Ajustes): lo que no es un número queda en 500 (también el cuadro vacío), se topea en un millón, y con 0 no se mide',
+        ['abc', '', -5, 2000000, '750.9', 0].map(v => api.guardarConfig({ espacioMinimo: v }).espacioMinimo).join(', '), '500, 500, 500, 1000000, 750, 0');
+      api.simularEspacio(1);
+      api.encolar([np('diez', 5)], opc('Diez'));
+      eq('  con 0, aunque quede 1 MB libre, baja sin pausar', `${estados(await api.colaVacia())} · ${pausa()}`, 'Diez/Diez 0005: listo (10 páginas) · sin pausa');
+      api.limpiar();
+      api.simularEspacio(null);
+      api.guardarConfig({ espacioMinimo: 500 });
+
+      // En la interfaz: Ajustes, el aviso de la pausa con sus botones, y "Revisar carpeta" desde el Historial
+      await en(`document.querySelector('#ajustes').open = true`);
+      await hasta(`document.querySelector('#ajCrudo').textContent.length > 0`, 'lo que ocupa el crudo');
+      eq('Ajustes, en el panel Guardar: el sufijo prendido, el umbral en 500 y el crudo vacío (sin nada para borrar)',
+        await en(`[document.querySelector('#ajSufijo').checked, document.querySelector('#ajEspacio').value, document.querySelector('#ajCrudo').textContent, document.querySelector('#ajBorrarCrudo').disabled].join(' · ')`),
+        'true · 500 · vacío · true');
+      const ponerUmbral = (v) => en(`(() => { const e = document.querySelector('#ajEspacio'); e.value = ${JSON.stringify(v)}; e.dispatchEvent(new Event('change')); })()`);
+      await ponerUmbral('1200');
+      await esperarQue(() => api.config().espacioMinimo === 1200, 'el umbral nuevo, guardado');
+      await ponerUmbral('');
+      await hasta(`document.querySelector('#ajEspacio').value === '500'`, 'el umbral vacío, de vuelta en 500');
+      await en(`document.querySelector('#ajSufijo').click()`);
+      await esperarQue(() => api.config().sufijoIncompleto === false, 'el sufijo apagado');
+      await en(`document.querySelector('#ajSufijo').click()`);
+      await esperarQue(() => api.config().sufijoIncompleto === true, 'el sufijo prendido otra vez');
+      eq('  cambiar el umbral desde ahí lo guarda (1200); si se borra el número, vuelve a 500 (no deja de medir); el sufijo se apaga y se prende',
+        `${api.config().espacioMinimo} · ${api.config().sufijoIncompleto}`, '500 · true');
+      api.simularEspacio(100);
+      api.encolar([np('diez', 6)], opc('Diez'));
+      await hasta(`!document.querySelector('#colaPausa').hidden`, 'el aviso de la pausa');
+      const avisoPausa = await en(`document.querySelector('#colaPausaTexto').textContent`);
+      await capturar('pausa-por-espacio');
+      await en(`document.querySelector('#seguirCola').click()`);
+      await dormir(600);
+      const conAviso = await en(`!document.querySelector('#colaPausa').hidden`);
+      api.simularEspacio(100000);
+      await en(`document.querySelector('#seguirCola').click()`);
+      await hasta(`document.querySelector('#colaPausa').hidden`, 'el aviso de la pausa, cerrado');
+      eq('la pausa en la interfaz: el aviso arriba de la cola; "Seguir" sin espacio lo deja; con espacio sigue y el capítulo se baja',
+        `${sinDisco(avisoPausa).split('.')[0]} · sin espacio: ${conAviso ? 'sigue el aviso' : 'sin aviso'} · ${estados(await api.colaVacia())}`,
+        'La cola está en pausa: quedan 100 MB libres en X:\\ (el mínimo es 500 MB) · sin espacio: sigue el aviso · Diez/Diez 0006: listo (10 páginas)');
+      api.limpiar();
+      api.simularEspacio(null);
+      const diez2 = path.join(tmp, 'Diez', 'Diez 0002.cbz'), bytes2 = fs.readFileSync(diez2);
+      fs.writeFileSync(diez2, bytes2.subarray(0, Math.floor(bytes2.length / 2)));          // otro cortado a mano
+      const sanas2 = integridad.imagenesDeZip(fs.readFileSync(diez2)).length;
+      const filaDiez = `[...document.querySelectorAll('#historialLista .guardado')].find(g => g.querySelector('.g-nombre').textContent === 'Diez')`;
+      await en(`document.querySelector('#historial').hidden && document.querySelector('#verHistorial').click()`);
+      await hasta(`!!${filaDiez}`, 'Diez en el historial');
+      const enHistorial = await en(`(() => { const g = ${filaDiez}; return g.querySelector('.g-datos').textContent.replace(/ · el último, el .*/, '') + ' · ' + (g.querySelector('.g-revisar') ? g.querySelector('.g-revisar').textContent : 'sin botón'); })()`);
+      await en(`${filaDiez}.querySelector('.g-revisar').click()`);
+      await hasta(`!document.querySelector('#revCarpeta').hidden && !!document.querySelector('#rcLista .guardado')`, 'la revisión de la carpeta');
+      await capturar('revisar-carpeta');
+      const panel = await en(`document.querySelector('#rcTitulo').textContent + ' · ' + document.querySelector('#rcCuenta').textContent + ' · ' + [...document.querySelectorAll('#rcLista .guardado')].map(g => g.querySelector('.g-nombre').textContent + ': ' + g.querySelector('.g-datos').textContent + ' [' + [...g.querySelectorAll('button')].map(b => b.textContent).join(', ') + ']').join(' | ')`);
+      eq('"Revisar carpeta" desde el Historial: lee los archivos de la serie y lista el roto, con "Bajar lo que falta" y "Marcar incompleto" (lo ya verificado que no cambió no se vuelve a leer)',
+        `${enHistorial} · ${panel}`,
+        `5 capítulos · del 1 al 6 · en el medio faltan: 4 · Revisar carpeta · Revisar carpeta: Diez · 5 archivos: 4 bien, 1 con problemas. (Leí 1; los demás ya estaban revisados y no cambiaron.) · Diez/Diez 0002.cbz: ✖ roto: está cortado: le falta el final · ${sanas2} páginas enteras [Bajar lo que falta, Marcar incompleto]`);
+      antes = foto();
+      await en(`[...document.querySelectorAll('#rcLista button')].find(b => b.textContent === 'Bajar lo que falta').click()`);
+      await hasta(`!!document.querySelector('#rcLista .rc-encola')`, 'el archivo en la cola');
+      eq('  "Bajar lo que falta" desde el panel: queda "en la cola" y se repara pidiendo solo lo que no estaba entero',
+        `${await en(`document.querySelector('#rcLista .rc-encola').textContent`)} · ${estados(await api.colaVacia())} · pedidas de nuevo: ${pedidasDesde(antes, 'diez', 2, 10)} · ${cbzEn('Diez/Diez 0002.cbz')}`,
+        `✔ en la cola · Diez 0002: listo (10 páginas · ${sanas2} ya estaban bajadas) · pedidas de nuevo: ${deA(sanas2 + 1, 10)} · 10 páginas`);
+      api.limpiar();
+      await en(`document.querySelector('#rcCerrar').click(); document.querySelector('#ajustes').open = false`);
+
+      // (estas series no quedan para las pruebas que siguen, que cuentan lo que hay en el registro)
+      sitio.np.falta = sitio.np.cortada = false;
+      sitio.np.largo = Infinity;
+      for (const s of ['hueco', 'cable', 'diez', 'largo', 'roto', 'crudo']) api.quitarDelRegistro(s);
+      for (const d of ['Hueco', 'Cable', 'Diez', 'Largo', 'Roto', 'Crudo']) fs.rmSync(path.join(tmp, d), { recursive: true, force: true });
+    }
 
     // ── (0.11.0) La galería del sitio ──
     // "Ver todo el sitio": todos los títulos del listado de un sitio, con su tapa. Cada prueba usa su

@@ -38,6 +38,19 @@
       </div>
       <div id="historialLista"></div>
     </div>
+    <!-- (0.12.0) Revisar carpeta: lee cada archivo de una serie y dice cuáles están rotos, cortos o incompletos -->
+    <div id="revCarpeta" hidden>
+      <div class="barra">
+        <b id="rcTitulo"></b>
+        <span class="estira"></span>
+        <button id="rcDeNuevo" type="button" title="Lee todos los archivos otra vez, también los que ya se revisaron y no cambiaron desde entonces">Revisar todo de nuevo</button>
+        <button id="rcCancelar" type="button" hidden>Cancelar</button>
+        <button class="main" id="rcBajarTodo" type="button" hidden title="Vuelve a abrir cada capítulo, baja solo las páginas que faltan y reemplaza el archivo cuando el nuevo sale entero"></button>
+        <button id="rcCerrar" type="button">Cerrar</button>
+      </div>
+      <div id="rcCuenta" class="tenue"></div>
+      <div id="rcLista"></div>
+    </div>
     <!-- Favoritos: arriba se pega (un link o muchos) y queda guardado; abajo, la lista -->
     <div id="guardados" hidden>
       <textarea id="listaLinks" spellcheck="false" placeholder="Pegá acá un link o muchos y quedan guardados en tus favoritos. Uno por renglón, como los tengas:&#10;Mi sitio: https://sitio.com/ — lo que quieras anotar&#10;https://otro.com/catalogo"></textarea>
@@ -232,9 +245,30 @@
           <span id="sagasMsg" class="tenue"></span>
         </div>
       </details>
+      <!-- (0.12.0) Ajustes: lo que sale con páginas de menos, el espacio libre y el crudo -->
+      <details id="ajustes">
+        <summary>Ajustes</summary>
+        <label class="opcion" title="Así se ve en la carpeta que le faltan páginas. Saltear lo reconoce igual como ese capítulo, y cuando se completa se le saca"><input type="checkbox" id="ajSufijo"> Lo que sale con páginas de menos lleva «(incompleto)» en el nombre</label>
+        <label class="campo">Pausar la cola si quedan menos de (MB libres)
+          <input id="ajEspacio" type="number" min="0" max="1000000" step="100">
+        </label>
+        <div class="tenue">Se mide en la carpeta donde se guarda y en la de datos del programa, al empezar cada capítulo y cada 10 páginas. Con 0 no se mide.</div>
+        <div class="campo">Crudo: lo ya bajado de los capítulos que no salieron enteros, para completarlos sin volver a pedirlo
+          <div class="barra"><span id="ajCrudo"></span><button id="ajBorrarCrudo" type="button" title="Borra el crudo de lo que no está en la cola ni quedó incompleto. Solo de la carpeta de datos del programa: no toca ningún archivo tuyo">Borrar el crudo</button></div>
+          <div id="ajCrudoMsg" class="tenue"></div>
+        </div>
+      </details>
       <button class="main grande" id="descargar" type="button" disabled>Descargar</button>
 
       <h2>Cola <span id="colaCuenta" class="tenue"></span></h2>
+      <!-- (0.12.0) La cola en pausa porque queda poco espacio libre -->
+      <div id="colaPausa" hidden>
+        <div id="colaPausaTexto"></div>
+        <div class="barra">
+          <button class="main" id="seguirCola" type="button" title="Vuelve a medir el espacio libre: si ya alcanza, sigue donde quedó">Seguir</button>
+          <button id="seguirIgual" type="button" title="Sigue sin medir el espacio hasta que termine la cola">Seguir igual</button>
+        </div>
+      </div>
       <div id="cola"><div class="vacio">Todavía no hay nada en la cola.</div></div>
       <div class="barra">
         <button id="cancelar" type="button" disabled>Cancelar</button>

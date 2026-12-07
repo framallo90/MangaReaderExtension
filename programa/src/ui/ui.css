@@ -263,3 +263,32 @@ body.en-galeria #explorador > :not(#galeria):not(#avisoCarpetas):not(#avisoProxy
 .gal-tarjeta.ida .gal-tapa { opacity: .4; }
 .gal-tarjeta.ida .gal-nombre { text-decoration: line-through; color: #8fa6d8; }
 #volverGaleria { align-self: flex-start; padding: 6px 10px; font-size: 12px; }
+
+/* ── (0.12.0) No perder trabajo: la pausa por espacio, lo incompleto, Ajustes y "Revisar carpeta" ── */
+#colaPausa { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border: 1px solid rgba(243, 156, 18, .45); border-radius: 8px;
+  background: rgba(243, 156, 18, .1); color: #f39c12; font-size: 12px; line-height: 1.45; word-break: break-word; }
+#colaPausa[hidden] { display: none; }
+.tarea.pausa .t-estado { color: #f1c40f; white-space: normal; }
+.fila .esta.incompleto { color: #f39c12; }
+#ajustes { font-size: 12px; color: #8fa6d8; }
+#ajustes summary { cursor: pointer; padding: 2px 0; color: #a0c4ff; }
+#ajustes[open] { display: flex; flex-direction: column; gap: 7px; }
+#ajustes .opcion { font-size: 12px; }
+#ajEspacio { width: 120px; }
+#ajCrudo { flex: 1; min-width: 0; color: #d0d0d0; }
+#ajustes .barra button { padding: 4px 8px; font-size: 11px; }
+#ajCrudoMsg:empty { display: none; }
+#revCarpeta { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+#revCarpeta[hidden] { display: none; }
+#rcTitulo { color: #fff; }
+#revCarpeta .barra button { padding: 5px 10px; font-size: 12px; }
+#rcCuenta { font-size: 12px; }
+#rcLista { max-height: 300px; overflow-y: auto; background: #0f1a33; border: 1px solid #2a3a5e; border-radius: 8px; }
+#rcLista:empty { display: none; }
+#rcLista .g-abrir { cursor: default; }
+#rcLista .g-datos { white-space: normal; }
+#rcLista .g-datos.roto { color: #ff8a7a; }
+#rcLista .g-datos.corto, #rcLista .g-datos.incompleto { color: #f39c12; }
+.rc-accion { flex: none; align-self: center; margin: 0 4px; padding: 4px 10px; font-size: 12px; }
+.rc-encola { flex: none; align-self: center; margin: 0 8px; font-size: 11px; color: #7ee2a8; }
+.guardado .g-revisar { flex: none; align-self: center; margin: 0 4px; padding: 4px 10px; font-size: 12px; }

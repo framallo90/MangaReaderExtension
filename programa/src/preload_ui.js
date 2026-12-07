@@ -64,4 +64,21 @@ contextBridge.exposeInMainWorld('mr', {
   // (0.10.4) Se abrió el programa otra vez con el proxy de prueba y esta ventana no lo usa: { proxy, actual }
   alPedirProxy: (fn) => { ipcRenderer.on('aviso-proxy', (_e, d) => fn(d)); },
   reabrirConProxy: () => pedir('reabrir-con-proxy'),
+  // (0.12.0) No perder trabajo
+  // La cola en pausa por falta de espacio: { texto } o null. "Seguir" vuelve a medir; "Seguir igual" no mide más
+  // hasta que se vacíe la cola. Devuelve { pausada, texto }
+  pausa: () => pedir('pausa:leer'),
+  alPausar: (fn) => { ipcRenderer.on('pausa', (_e, d) => fn(d)); },
+  seguirCola: (igual) => pedir('cola:seguir', { igual: !!igual }),
+  // "Revisar carpeta" de una serie: { serie, deNuevo } → { total, revisados, bien, desconocidos, problemas, leidos, cortada }
+  revisarCarpeta: (pedido) => pedir('carpeta:revisar', pedido),
+  cancelarRevision: () => pedir('carpeta:cancelar'),
+  alRevisarCarpeta: (fn) => { ipcRenderer.on('carpeta-avance', (_e, d) => fn(d)); },     // { serie, hechos, total, archivo } o null al terminar
+  bajarLoQueFalta: (items) => pedir('carpeta:reparar', items),                            // [{ ruta, tipo, url, serie, numero }] → cuántos fueron a la cola
+  marcarIncompleto: (pedido) => pedir('carpeta:marcar', pedido),                          // { ruta, serie, numero, paginas } → la ruta nueva
+  // El crudo (Ajustes): lo que ocupa, y borrarlo (no toca el de un capítulo en la cola o incompleto)
+  crudo: {
+    ver: () => pedir('crudo:ver'),
+    borrar: () => pedir('crudo:borrar'),
+  },
 });

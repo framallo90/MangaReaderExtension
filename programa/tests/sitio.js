@@ -27,6 +27,14 @@
 //                     tapas también de fondo)
 //   /fx/catalogo-fondo.html  un catálogo con 12 tapas juntas en una carpeta y un lector de fondo de 4
 //                     páginas en la misma página: es un listado
+//   /leer/np-<caso>-N/  (0.12.0, no perder trabajo) capítulos para contar lo que le pide el armador al sitio:
+//                     pedidos.armador[dirección] cuenta los pedidos de cada imagen con "Accept: image/*" (los
+//                     del armador; a la página se le entregan siempre). Lo que hace cada caso lo manda el
+//                     objeto `np` que devuelve iniciar:
+//                       hueco (6 páginas)   la 4.ª le da 404 al armador mientras np.falta
+//                       cable (10)          de la 6.ª a la 10.ª se le corta la conexión mientras np.cortada
+//                       largo (30)          al armador se le retienen las de más allá de np.largo
+//                       diez (10), roto (6) salen siempre bien
 const http = require('http'), fs = require('fs'), path = require('path'), zlib = require('zlib');
 const FIXTURES = path.join(__dirname, '..', '..', 'tests', 'fixtures');
 const JPG = fs.readFileSync(path.join(FIXTURES, 'pagina.jpg'));     // 420×640
@@ -340,8 +348,13 @@ const nombresG = (listado) => [...(LISTADOS[listado].destacados || []), ...LISTA
 const serieG = (base, nombre) => pagina(`${nombre} – capítulos | Sitio de galería`, `${menuGaleria}<h1>${nombre}</h1><a href="${base}1/">Capítulo 1</a> <a href="${base}2/">Capítulo 2</a>`);
 const capituloG = (nombre, n) => pagina(`${nombre} Capítulo ${n} | Sitio de galería`, menuGaleria + imagenes(`g/${slugDe(nombre)}/${n}`, false));
 
+// (0.12.0) Las páginas de cada capítulo de "no perder trabajo"
+const NP = { hueco: 6, cable: 10, largo: 30, diez: 10, roto: 6 };
+
 function iniciar({ tapas = false, galeria = false, catalogo = null } = {}) {
-  const pedidos = { sinReferer: 0, capitulos: {}, portada: 0, horas: {} };
+  const pedidos = { sinReferer: 0, capitulos: {}, portada: 0, horas: {}, armador: {} };
+  // (0.12.0) Lo que falla en los capítulos de "no perder trabajo" (ver arriba): de fábrica, nada
+  const np = { falta: false, cortada: false, largo: Infinity };
   const delCatalogo = catalogo ? new Map(titulosDeCatalogo(catalogo).map(n => [slugDe(n), n])) : null;     // dirección → nombre
   const ocultos = new Set();          // (galería) los títulos que el sitio deja de mostrar
   // (0.10.4) Lo que una prueba puede retener: mientras `lento.pagina` es true, la página de
@@ -557,6 +570,22 @@ function iniciar({ tapas = false, galeria = false, catalogo = null } = {}) {
         '<select id="idioma"><option value="es">Español</option><option value="en">English</option></select>' + despertar + imagenes('perezosa/' + m[1], false)));
     }
     if (/^\/img\/perezosa\/\d\d\/\d\.jpg$/.test(u)) return enviar('image/jpeg', JPG);
+    // (0.12.0) No perder trabajo: capítulos que cuentan lo que pide el armador (ver arriba)
+    m = u.match(/^\/leer\/np-(hueco|cable|largo|diez|roto)-(\d+)\/$/);
+    if (m) {
+      const imgs = Array.from({ length: NP[m[1]] }, (_, i) => `<img width="420" height="640" style="display:block" src="/img/np/${m[1]}/${m[2]}/${i + 1}.jpg">`);
+      return html(pagina(`${m[1][0].toUpperCase() + m[1].slice(1)} Capítulo ${m[2]} | Sitio de prueba`, menu + imgs.join('\n')));
+    }
+    m = u.match(/^\/img\/np\/(hueco|cable|largo|diez|roto)\/\d+\/(\d+)\.jpg$/);
+    if (m) {
+      if (req.headers.accept !== 'image/*') return enviar('image/jpeg', JPG);         // la página: siempre
+      const k = +m[2];
+      pedidos.armador[u] = (pedidos.armador[u] || 0) + 1;
+      if (m[1] === 'hueco' && k === 4 && np.falta) return enviar('text/plain', 'no', 404);
+      if (m[1] === 'cable' && k >= 6 && np.cortada) return req.socket.destroy();     // la conexión se corta sin respuesta
+      if (m[1] === 'largo' && k > np.largo) return retener(() => k > np.largo, () => enviar('image/jpeg', JPG));
+      return enviar('image/jpeg', JPG);
+    }
     // Un capítulo con un aviso en el medio (una imagen que lleva a otro sitio)
     if (u === '/leer/avisos-1/') {
       pedidos.avisos = (pedidos.avisos || 0) + 1;
@@ -582,7 +611,7 @@ function iniciar({ tapas = false, galeria = false, catalogo = null } = {}) {
     enviar('text/plain', 'no', 404);
   });
   return new Promise((resolve) => srv.listen(0, '127.0.0.1', () => resolve({
-    url: `http://127.0.0.1:${srv.address().port}`, pedidos, lento, ocultos,
+    url: `http://127.0.0.1:${srv.address().port}`, pedidos, lento, ocultos, np,
     // (closeAllConnections: una conexión que el navegador dejó abierta sin usar haría esperar para siempre)
     cerrar: () => new Promise(r => { srv.close(r); srv.closeAllConnections(); }),
   })));

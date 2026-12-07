@@ -376,7 +376,9 @@ function dibujar() {
       : `Ya tenés ${tengo.size} de ${total} en la carpeta, y ${antes.size === 1 ? 'otro ya lo bajaste antes (no está ahí)' : `otros ${antes.size} ya los bajaste antes (no están ahí)`}.${falta || ' No te falta ninguno.'}`) +
       (otra.length ? ` (Los encontré en «${otra.join('», «')}».)` : '') +
       (enDisco.vinculadas ? ' (Con una carpeta atada a mano.)' : '') +
-      (enDisco.parecidas.length ? ` En tu colección hay algo de nombre parecido: «${enDisco.parecidas.map(p => p.nombre).join('», «')}».` : '');
+      (enDisco.parecidas.length ? ` En tu colección hay algo de nombre parecido: «${enDisco.parecidas.map(p => p.nombre).join('», «')}».` : '') +
+      // (0.12.0) Lo que está con páginas de menos cuenta como que falta
+      (enDisco.incompletos.size ? ` Con páginas de menos: ${[...enDisco.incompletos].sort((a, b) => a - b).join(', ')} (cuenta${enDisco.incompletos.size === 1 ? '' : 'n'} como que falta${enDisco.incompletos.size === 1 ? '' : 'n'}).` : '');
     $('marcarFaltan').hidden = !enDisco.cuantosFaltan || (!tengo.size && !antes.size);
     // Atar una carpeta a esta serie (cuando se llama distinto) y seguirla
     const serie = $('serie').value.trim(), boton = (texto, title, alTocar) => { const b = el('button', { type: 'button', textContent: texto, title }); b.addEventListener('click', alTocar); return b; };
@@ -384,6 +386,8 @@ function dibujar() {
     const seguida = siguiendo.some(x => x.url === actual.url);
     // (sin los null: replaceChildren los escribiría como texto)
     $('enDiscoBotones').replaceChildren(...[
+      // (0.12.0) Leer cada archivo de la serie por dentro: cuáles están rotos, cortos o incompletos
+      tengo.size || enDisco.incompletos.size ? boton('Revisar carpeta', `Lee cada archivo de ${serie} (en la carpeta y en tu colección) y dice cuáles están rotos, cortos o incompletos`, () => revisarCarpeta(serie)) : null,
       ...enDisco.parecidas.map(p => boton(`Es «${p.nombre}»`, `Esa carpeta es ${serie}: de ahora en más se mira ahí lo que ya tenés`, () => atar(p.dir))),
       boton('Elegir su carpeta…', `Si ${serie} está en una carpeta que se llama de otra forma, elegila y queda atada a esta serie`, () => atar('')),
       enDisco.vinculadas ? boton('Quitar el vínculo', 'Dejar de mirar la carpeta atada a mano (no borra nada)', async () => { await mr.desvincular(serie); mirarDisco(); mirarTitulos(true); }) : null,
@@ -419,9 +423,12 @@ function dibujar() {
       ponerMiniatura(tapa, i.imagen);
     }
     const ya = !!tengo && tengo.has(i.numero), fecha = antes.get(i.numero), tuyo = tuyos?.get(i.url);
+    const corto = !!tengo && !ya && enDisco.incompletos.has(i.numero);     // (0.12.0) está, pero con páginas de menos
     const otro = ya ? enDisco.enOtro.get(i.numero) : '';       // está, pero en otro formato que el tildado
     const marca = ya ? el('span', { className: 'esta', textContent: otro ? `✔ ya está en ${FORMATO[otro] || otro.toUpperCase()}` : '✔ ya está',
         title: 'Ya está en la carpeta o en tu colección' + (otro ? ', en otro formato que el que tenés tildado' : '') })
+      : corto ? el('span', { className: 'esta incompleto', textContent: '⚠ incompleto',
+          title: 'Está en la carpeta con páginas de menos: cuenta como que falta. Al bajarlo de nuevo, lo que ya tiene no se vuelve a pedir y el nuevo lo reemplaza cuando sale entero' })
       : fecha ? el('span', { className: 'esta antes', textContent: '✔ ya lo bajaste', title: `Lo bajaste el ${fecha}. Ya no está en la carpeta.` })
       : tuyo?.parecida ? el('span', { className: 'esta parecida', textContent: '≈ parecido', title: `En tu colección hay «${tuyo.parecida}»: puede ser lo mismo con otro nombre` })
       : tuyo ? el('span', { className: 'esta', textContent: tuyo.bajados ? `✔ ${plural(tuyo.bajados, 'bajado', 'bajados')}` : '✔ en tu colección',
@@ -502,7 +509,8 @@ function mirarDisco(pausa = 0) {
       const r = await mr.disco({ serie, numeros, formatos: opciones().formatos });
       avisarCarpetas(r.sinMirar);
       if (clave !== claveDisco()) return;            // mientras tanto cambió la lista o la serie
-      enDisco = { clave, tengo: new Set(r.tengo), enOtro: new Map(r.enOtro.map(o => [o.numero, o.formato])), bajados: new Map(r.bajados.map(b => [b.numero, b.fecha])), parecidas: r.parecidas || [], vinculadas: r.vinculadas || 0, faltan: r.faltan, cuantosFaltan: r.cuantosFaltan, carpetas: r.carpetas };
+      enDisco = { clave, tengo: new Set(r.tengo), enOtro: new Map(r.enOtro.map(o => [o.numero, o.formato])), bajados: new Map(r.bajados.map(b => [b.numero, b.fecha])), parecidas: r.parecidas || [], vinculadas: r.vinculadas || 0, faltan: r.faltan, cuantosFaltan: r.cuantosFaltan, carpetas: r.carpetas,
+                  incompletos: new Set(r.incompletos || []) };
       dibujar();
     } catch {}
   }, pausa);
@@ -600,9 +608,10 @@ async function bajarRevision() {
 // ── Cola ──
 const ACTIVOS = new Set(['abriendo', 'buscando páginas', 'bajando']);
 const SIN_TERMINAR = new Set(['falló', 'incompleto', 'cancelado']);
-const ICONO = { 'en cola': '⏸', abriendo: '⏳', 'buscando páginas': '⏳', bajando: '⏳', listo: '✅', 'ya estaba': '✔', incompleto: '⚠️', 'falló': '⚠️', cancelado: '✖' };
+const ICONO = { 'en cola': '⏸', abriendo: '⏳', 'buscando páginas': '⏳', bajando: '⏳', listo: '✅', 'ya estaba': '✔', incompleto: '⚠️', 'falló': '⚠️', cancelado: '✖',
+                'pausado por espacio': '💾' };
 function dibujarCola() {
-  const activas = tareas.filter(t => t.estado === 'en cola' || ACTIVOS.has(t.estado)).length;
+  const activas = tareas.filter(t => t.estado === 'en cola' || t.estado === 'pausado por espacio' || ACTIVOS.has(t.estado)).length;
   const aReintentar = tareas.filter(t => SIN_TERMINAR.has(t.estado)).length;
   $('colaCuenta').textContent = tareas.length ? `${tareas.length - activas} de ${tareas.length}` : '';
   $('cancelar').disabled = !activas;
@@ -611,7 +620,8 @@ function dibujarCola() {
   $('reintentar').textContent = aReintentar ? `Reintentar ${plural(aReintentar, 'que falló', 'que fallaron')}` : 'Reintentar lo que falló';
   if (!tareas.length) return $('cola').replaceChildren(el('div', { className: 'vacio', textContent: 'Todavía no hay nada en la cola.' }));
   $('cola').replaceChildren(...tareas.map(t => {
-    const clase = ACTIVOS.has(t.estado) ? 'activa' : t.estado === 'listo' || t.estado === 'ya estaba' ? 'listo' : t.estado === 'en cola' ? '' : 'mal';
+    const clase = ACTIVOS.has(t.estado) ? 'activa' : t.estado === 'listo' || t.estado === 'ya estaba' ? 'listo' : t.estado === 'en cola' ? ''
+      : t.estado === 'pausado por espacio' ? 'pausa' : 'mal';
     const detalle = t.estado === 'listo' ? t.detalle : t.estado === 'ya estaba' ? 'ya estaba' : t.detalle ? `${t.estado}: ${t.detalle}` : t.estado;
     const nombre = t.nombre || (t.numero !== null ? `${t.numero} · ` : '') + (t.texto || t.url);
     return el('div', { className: 'tarea ' + clase, title: t.url },
@@ -759,17 +769,123 @@ function dibujarHistorial() {
     : `${plural(historial.length, 'serie', 'series')} · ${plural(total, 'capítulo', 'capítulos')}`;
   $('historialLista').replaceChildren(...(ver.length ? ver.map(s => {
     const datos = plural(s.cuantos, 'capítulo', 'capítulos') + (s.desde === null ? '' : s.desde === s.hasta ? ` · el ${s.desde}` : ` · del ${s.desde} al ${s.hasta}`) +
-      (s.faltan ? ` · en el medio faltan: ${s.faltan}` : '') + ` · el último, el ${s.ultima}`;
+      (s.faltan ? ` · en el medio faltan: ${s.faltan}` : '') + (s.incompletos ? ` · ${plural(s.incompletos, 'incompleto', 'incompletos')}` : '') + ` · el último, el ${s.ultima}`;
     const quitar = el('button', { type: 'button', className: 'g-quitar', textContent: '✕', title: 'Quitar esta serie del registro (no borra ningún archivo)' });
     quitar.addEventListener('click', async () => { historial = await mr.quitarDelRegistro(s.clave); dibujarHistorial(); mirarDisco(); mirarTitulos(true); });
+    // (0.12.0) Revisar los archivos de esta serie por dentro
+    const revisar = el('button', { type: 'button', className: 'g-revisar', textContent: 'Revisar carpeta', title: `Lee cada archivo de ${s.serie} (en la carpeta y en tu colección) y dice cuáles están rotos, cortos o incompletos` });
+    revisar.addEventListener('click', () => revisarCarpeta(s.serie));
     return el('div', { className: 'guardado' },
-      el('div', { className: 'g-abrir' }, el('span', { className: 'g-nombre', textContent: s.serie }), el('span', { className: 'g-datos', textContent: datos })), quitar);
+      el('div', { className: 'g-abrir' }, el('span', { className: 'g-nombre', textContent: s.serie }), el('span', { className: 'g-datos', textContent: datos })), revisar, quitar);
   }) : [el('div', { className: 'vacio', textContent: historial.length ? 'Ninguna serie coincide con lo que buscás.'
     : 'Todavía no bajaste nada con el programa. Lo que bajes queda anotado acá.' })]));
 }
 async function cargarHistorial() {
   try { historial = await mr.registro(); } catch { historial = []; }
   dibujarHistorial();
+}
+
+// ── Revisar carpeta (0.12.0) ──
+// Lee cada archivo de una serie (en la carpeta, en tu colección y en las carpetas atadas a mano) y lista los
+// que están rotos, cortos o incompletos: de cada uno, "Bajar lo que falta" (vuelve a abrir su capítulo, baja
+// solo las páginas que no tiene y lo reemplaza cuando el nuevo sale entero) y "Marcar incompleto". Lo ya
+// revisado que no cambió no se vuelve a leer, salvo con "Revisar todo de nuevo".
+let revCarpeta = null;          // { serie, revisando, avance, resultado, error, enCola: Set(rutas) }
+const ESTADO_ARCHIVO = { roto: '✖ roto', corto: '⚠ corto', incompleto: '⚠ incompleto' };
+async function revisarCarpeta(serie, deNuevo = false) {
+  serie = String(serie || '').trim();
+  if (!serie || (revCarpeta && revCarpeta.revisando)) return;
+  $('pegar').hidden = $('guardados').hidden = $('historial').hidden = $('siguiendo').hidden = true;
+  $('revCarpeta').hidden = false;
+  const rc = revCarpeta = { serie, revisando: true, avance: null, resultado: null, error: '', enCola: new Set() };
+  dibujarRevCarpeta();
+  try { rc.resultado = await mr.revisarCarpeta({ serie, deNuevo }); }
+  catch (e) { rc.error = e.message; }
+  rc.revisando = false;
+  if (revCarpeta === rc) dibujarRevCarpeta();
+}
+function dibujarRevCarpeta() {
+  const rc = revCarpeta;
+  if (!rc) return;
+  $('rcTitulo').textContent = `Revisar carpeta: ${rc.serie}`;
+  $('rcCancelar').hidden = !rc.revisando;
+  $('rcDeNuevo').hidden = rc.revisando;
+  const r = rc.resultado;
+  const aBajar = r ? r.problemas.filter(p => p.url && !rc.enCola.has(p.ruta)) : [];
+  $('rcBajarTodo').hidden = rc.revisando || aBajar.length < 2;
+  $('rcBajarTodo').textContent = `Bajar lo que falta de los ${aBajar.length}`;
+  if (rc.revisando) {
+    $('rcCuenta').textContent = rc.avance ? `Leyendo ${rc.avance.hechos} de ${rc.avance.total}: ${rc.avance.archivo}` : 'Buscando los archivos de la serie…';
+    $('rcLista').replaceChildren();
+    return;
+  }
+  if (rc.error || !r) { $('rcCuenta').textContent = '⚠️ ' + (rc.error || 'No se pudo revisar'); $('rcLista').replaceChildren(); return; }
+  $('rcCuenta').textContent = !r.total ? `No encontré archivos de ${rc.serie} en la carpeta ni en tu colección.`
+    : `${plural(r.total, 'archivo', 'archivos')}: ${plural(r.bien, 'bien', 'bien')}` + (r.problemas.length ? `, ${plural(r.problemas.length, 'con problemas', 'con problemas')}` : '') +
+      (r.desconocidos ? `, ${plural(r.desconocidos, 'que no sé revisar (CBR u otro formato)', 'que no sé revisar (CBR u otro formato)')}` : '') + '.' +
+      (r.cortada ? ` Corté la revisión: revisé ${r.revisados}.` : '') +
+      (r.leidos < r.revisados ? ` (Leí ${r.leidos}; los demás ya estaban revisados y no cambiaron.)` : '');
+  $('rcLista').replaceChildren(...r.problemas.map(p => {
+    const datos = `${ESTADO_ARCHIVO[p.estado] || p.estado}: ${p.detalle}` + (p.url ? '' : ' · no sé de dónde se bajó: no lo puedo completar');
+    const acciones = [];
+    if (rc.enCola.has(p.ruta)) acciones.push(el('span', { className: 'rc-encola', textContent: '✔ en la cola' }));
+    else if (p.url) {
+      const b = el('button', { type: 'button', className: 'rc-accion main', textContent: 'Bajar lo que falta', title: `Vuelve a abrir ${p.url}, baja solo las páginas que no tiene y lo reemplaza cuando el nuevo sale entero` });
+      b.addEventListener('click', () => bajarLoQueFaltaDe([p]));
+      acciones.push(b);
+    }
+    if (p.estado !== 'incompleto' && !p.marcado) {
+      const m = el('button', { type: 'button', className: 'rc-accion', textContent: 'Marcar incompleto', title: 'Le pone «(incompleto)» en el nombre (si así está en Ajustes) y lo anota así: saltear deja de darlo por bajado' });
+      m.addEventListener('click', () => marcarIncompletoDe(p));
+      acciones.push(m);
+    }
+    return el('div', { className: 'guardado' },
+      el('div', { className: 'g-abrir', title: p.ruta }, el('span', { className: 'g-nombre', textContent: p.nombre }), el('span', { className: 'g-datos ' + p.estado, textContent: datos })), ...acciones);
+  }));
+}
+async function bajarLoQueFaltaDe(lista) {
+  const rc = revCarpeta;
+  if (!rc || !lista.length) return;
+  try {
+    await mr.bajarLoQueFalta(lista.map(p => ({ ruta: p.ruta, tipo: p.tipo, url: p.url, serie: rc.serie, numero: p.numero })));
+    for (const p of lista) rc.enCola.add(p.ruta);
+    dibujarRevCarpeta();
+  } catch (e) {
+    $('rcCuenta').textContent = '⚠️ ' + e.message;
+  }
+}
+async function marcarIncompletoDe(p) {
+  const rc = revCarpeta;
+  if (!rc) return;
+  try {
+    const nueva = await mr.marcarIncompleto({ ruta: p.ruta, serie: rc.serie, numero: p.numero, paginas: p.paginas });
+    p.nombre = p.nombre.replace(/[^/]*$/, String(nueva).split(/[\\/]/).pop());
+    p.ruta = nueva;
+    p.marcado = true;
+    dibujarRevCarpeta();
+    mirarDisco();
+    cargarHistorial();
+  } catch (e) {
+    $('rcCuenta').textContent = '⚠️ ' + e.message;
+  }
+}
+mr.alRevisarCarpeta((d) => { if (revCarpeta && revCarpeta.revisando && d) { revCarpeta.avance = d; dibujarRevCarpeta(); } });
+
+// ── La pausa por espacio y Ajustes (0.12.0) ──
+function mostrarPausa(d) {
+  $('colaPausa').hidden = !d;
+  $('colaPausaTexto').textContent = d ? d.texto : '';
+}
+async function verCrudo(msg = '') {
+  try {
+    const c = await mr.crudo.ver();
+    $('ajCrudo').textContent = c.capitulos ? `${c.texto} de ${plural(c.capitulos, 'capítulo', 'capítulos')}` + (c.protegidos ? ` (${plural(c.protegidos, 'en la cola o incompleto: ese no se borra', 'en la cola o incompletos: esos no se borran')})` : '')
+      : 'vacío';
+    $('ajBorrarCrudo').disabled = !c.capitulos || c.capitulos === c.protegidos;
+  } catch (e) {
+    $('ajCrudo').textContent = '⚠️ ' + e.message;
+  }
+  $('ajCrudoMsg').textContent = msg;
 }
 
 // ── Siguiendo ──
@@ -1375,6 +1491,27 @@ for (const b of $('plantillas').querySelectorAll('button')) {
   b.addEventListener('click', () => { $('plantilla').value = b.dataset.tpl; verPlantilla(true); });
 }
 $('guardarSagas').addEventListener('click', guardarSagas);
+// (0.12.0) Ajustes, la pausa por espacio y "Revisar carpeta"
+$('ajSufijo').addEventListener('change', () => mr.guardarConfig({ sufijoIncompleto: $('ajSufijo').checked }));
+$('ajEspacio').addEventListener('change', async () => { const c = await mr.guardarConfig({ espacioMinimo: $('ajEspacio').value }); $('ajEspacio').value = c.espacioMinimo; });
+$('ajustes').addEventListener('toggle', () => { if ($('ajustes').open) verCrudo(); });
+$('ajBorrarCrudo').addEventListener('click', async () => {
+  try {
+    const r = await mr.crudo.borrar();
+    verCrudo(r.borrados ? `Borré el de ${plural(r.borrados, 'capítulo', 'capítulos')} (${r.liberado}).` : 'No había nada para borrar.');
+  } catch (e) { verCrudo('⚠️ ' + e.message); }
+});
+$('seguirCola').addEventListener('click', async () => { const r = await mr.seguirCola(false); mostrarPausa(r.pausada ? { texto: r.texto } : null); });
+$('seguirIgual').addEventListener('click', async () => { const r = await mr.seguirCola(true); mostrarPausa(r.pausada ? { texto: r.texto } : null); });
+mr.alPausar(mostrarPausa);
+$('rcCancelar').addEventListener('click', () => mr.cancelarRevision());
+$('rcDeNuevo').addEventListener('click', () => { if (revCarpeta) revisarCarpeta(revCarpeta.serie, true); });
+$('rcBajarTodo').addEventListener('click', () => { const r = revCarpeta?.resultado; if (r) bajarLoQueFaltaDe(r.problemas.filter(p => p.url && !revCarpeta.enCola.has(p.ruta))); });
+$('rcCerrar').addEventListener('click', () => {
+  if (revCarpeta && revCarpeta.revisando) mr.cancelarRevision();
+  revCarpeta = null;
+  $('revCarpeta').hidden = true;
+});
 
 function mostrarCarpeta(c) { $('carpeta').textContent = c; $('carpeta').title = c; }
 let terminadas = 0;
@@ -1383,7 +1520,7 @@ mr.alCambiarCola((cola) => {
   dibujarCola();
   // Cuando termina un capítulo, se vuelve a mirar qué hay en la carpeta
   const n = cola.filter(t => t.estado === 'listo' || t.estado === 'incompleto').length;
-  if (n !== terminadas) { terminadas = n; mirarDisco(300); mirarTitulos(true); cargarHistorial(); refrescarGaleria(); }
+  if (n !== terminadas) { terminadas = n; mirarDisco(300); mirarTitulos(true); cargarHistorial(); refrescarGaleria(); if ($('ajustes').open) verCrudo(); }
 });
 mr.alAvanzar((texto) => { if (ocupado && !trayendoTodas) estado(texto, 'trabajando'); });
 mr.config().then((c) => {
@@ -1392,6 +1529,8 @@ mr.config().then((c) => {
   verTapas = c.tapas !== false;
   $('plantilla').value = c.plantilla || '';
   $('sagas').value = c.sagasTexto || '';
+  $('ajSufijo').checked = c.sufijoIncompleto !== false;
+  $('ajEspacio').value = c.espacioMinimo ?? 500;
   // La galería: el tope de páginas por corrida y los filtros, como quedaron la última vez
   $('galTope').value = c.galeria?.tope || 60;
   galFiltros = { ...galFiltros, ...(c.galeria?.filtros || {}) };
@@ -1405,4 +1544,5 @@ mr.guardados().then((l) => { guardados = l; dibujarGuardados(); });
 cargarHistorial();
 mr.seguidas().then((l) => { siguiendo = l; dibujarSiguiendo(); });
 mr.carpetas().then(c => avisarCarpetas(c.sinMirar)).catch(() => {});
+mr.pausa().then(mostrarPausa).catch(() => {});
 $('url').focus();
