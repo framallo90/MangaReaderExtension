@@ -1,0 +1,13 @@
+# Finales de línea: git guarda cada archivo tal cual está en disco, sin convertirlo
+# (core.autocrlf no lo toca), y los de texto van todos en CRLF. Así un clon y esta
+# carpeta tienen los mismos bytes, y lo que se arma desde uno y desde otro es igual.
+
+# El programa
+programa/** -text
+
+# La extensión: todas sus versiones
+manga-reader-ext*/** -text
+
+# Y todo lo demás (pruebas, documentación, notas), para que ningún archivo de texto
+# del repositorio quede con LF en el índice.
+* -text
