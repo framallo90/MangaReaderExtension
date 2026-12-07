@@ -857,7 +857,7 @@ Corren sobre el código real de la versión, sin dependencias. Sin argumento usa
 | `test_esquema.js` | `plantilla.js`: marcadores, marcadores sin valor (carpeta, guion, paréntesis), limpieza para Windows, avisos; y en `content.js`, los datos de cada capítulo y que sin plantilla o con la predeterminada el nombre sea el de siempre | 42 |
 | `test_fondos.js` | Páginas dibujadas de fondo (2.11.3), sobre una página simulada: las direcciones de un `background-image` (`url()`, `image-set()`, degradés, relativas a la hoja); 8 páginas numeradas entre 18 tapas (de `<img>` y de fondo); `image-set()`, `<image>` de SVG y una regla con `::before`; solo degradés; que las `<img>` sigan mandando (un capítulo con un aviso, un blog con adornos de fondo, con íconos de reacción numerados); Issuu (la página de arriba con las tapas, el lector en un iframe, antes de que carguen las tapas, y un aviso en un `about:blank`); un lector que no se puede leer; la grilla de tapas y lo que no lo es; los adornos que no son un lector (íconos de redes, un carrusel, un logo solo, un catálogo con logo, héroe y pie, miniaturas de un diario y avatares de un foro con el link al lado, tarjetas con el fondo en sí mismas, con foto y avatar, un slider con su botón, recomendados patrocinados, los adornos de un sitio empaquetado con Vite o webpack, íconos incrustados como `data:`); un aviso chico y un reproductor de video en iframes, y dos adornos arriba con un iframe grande; un "cargando" detrás de cada página, la miniatura borrosa debajo (en otro bloque, con la misma dirección y otro `?w=`, o con la entera en el `::after`), reglas pisadas por la cascada y un `@media` que no se cumple; carga diferida por `data-bg`; páginas en tandas; la tapa del capítulo y los créditos sin número; el número en la consulta o en la carpeta; nombres de código; un listado en `/manga` con tarjetas a `/manga/obra-N` y una aplicación con rutas por `#`; una tira de miniaturas con anclas; la burbuja que decide como el diálogo; y el adaptador con "fondos" (todos los bloques, "ignorar", el lector cuyas páginas llevan a la siguiente). Contra la 2.11.2, 22 de las 38 que corren ahí fallan (las otras 16 son lo que no tenía que cambiar). Desde la 2.11.4 (6 más), lo que cada marco le dice al service worker: sus páginas y cuáles cargaron, con un banner roto de otra carpeta, una página rota, carga diferida (marcador de 1×1 y la página en `data-src`), un adaptador que pide los fondos con un contenedor sin `<img>`, y un adaptador con una carpeta por página; y que 3 de las 18 tapas en una misma carpeta no cuenten como el capítulo (contra la 2.11.3 esa falla: el marco contaba 3) | 56 |
 
-**Total: 602 comprobaciones en Node** (2.11.5), todas en verde. Desde el 05-12-2026, `correr.sh` revisa además la sintaxis de todas las herramientas de prueba (`tests/*.js`, `programa/tests/*.js`, `programa/scripts/*.js`): `probar_sitio.js` estuvo del 25-11 al 05-12-2026 sin arrancar por un error de sintaxis (una plantilla de texto adentro de otra, de la 2.11.4), porque no la corre ninguna suite.
+**Total: 602 comprobaciones en Node** (2.11.5), todas en verde. Desde el 06-12-2026, `correr.sh` empieza por los finales de línea: falla si un archivo de texto del repositorio está en LF o mezclado, y dice cuál (16.15). Desde el 05-12-2026, `correr.sh` revisa además la sintaxis de todas las herramientas de prueba (`tests/*.js`, `programa/tests/*.js`, `programa/scripts/*.js`): `probar_sitio.js` estuvo del 25-11 al 05-12-2026 sin arrancar por un error de sintaxis (una plantilla de texto adentro de otra, de la 2.11.4), porque no la corre ninguna suite.
 
 ### Prueba en navegador real (`node tests/e2e.js`)
 
@@ -1877,3 +1877,56 @@ Al terminar, el programa no quedó instalado (ni en la carpeta de siempre ni en 
 - **Instalar para todos los usuarios,** y el asistente con sus pantallas: pide permisos de administrador (la confirmación de Windows), que desde las pruebas no se puede aceptar.
 - **La suspensión y el apagado de Windows de verdad** (16.13), **un 429 o un 503 que mande un sitio por su cuenta,** y **una corrida de horas de verdad contra un sitio real** (16.12).
 - **El programa de desarrollo y el instalado en la misma máquina:** usan el mismo identificador de avisos, y en la segunda vuelta los botones del aviso del instalado fueron a parar al de desarrollo (sección 11, "No probado", "De la 0.10.4 (el programa)"). Arreglo propuesto: un identificador distinto para el de desarrollo.
+
+### 16.15 La 0.12.0, fase 0: los finales de línea (06-12-2026)
+
+La 0.12.0 del programa viene por fases; la extensión pasa a la 2.11.6 con la fase 2, que toca `content.js`. La fase 0 no cambia nada de lo que hacen la extensión ni el programa: ordena cómo guarda git los archivos. Horas de Argentina, Windows 11 (10.0.26300), Git 2.42.0 para Windows con su bash (`GNU bash 5.2.15, x86_64-pc-msys`).
+
+**Qué pasaba.** El repositorio no tenía `.gitattributes`, y en esta máquina git convierte los finales de línea (`core.autocrlf=true`): guardaba los archivos de texto en LF y, al sacarlos, los escribía en CRLF. Pero en la carpeta de trabajo casi todo estaba en LF (388 de los 390 archivos de texto: las herramientas de edición los escriben así), de modo que un clon nuevo no tenía los mismos bytes que la carpeta de donde salía. Por eso en la segunda vuelta de la 0.11.4 los dos paquetes del programa se compararon normalizando los finales de línea (20 de 20 iguales así, ninguno byte a byte). `git ls-files --eol` daba **390 archivos `i/lf`** y 44 binarios (`i/-text`).
+
+**Qué quedó.**
+
+- **`.gitattributes` en la raíz**, con `-text` para `programa/**`, para las carpetas de la extensión (`manga-reader-ext*/**`, todas las versiones) y para todo lo demás (pruebas, documentación, notas): git guarda cada archivo tal cual está en disco y no lo convierte al sacarlo, tenga `core.autocrlf` lo que tenga. Sin esa última línea quedaban en LF las pruebas de `tests/` y la documentación de la raíz, y la comprobación pedida (ningún `i/lf` en todo el repositorio) no daba vacía.
+- **Los 390 archivos de texto, en CRLF**, en el índice y en disco, en un commit solo (`ab7e357`). **El contenido no cambió:** `git diff --ignore-cr-at-eol` de ese commit no tiene ningún bloque salvo el del `.gitattributes`, y sacando los CR cada archivo da el mismo hash que en el commit anterior (390 de 390).
+- **Desde `ab7e357`, comparar contra un commit anterior muestra archivos enteros cambiados**, con todos sus renglones, por los finales de línea. Es esperado y no es contenido. Para ver solo el contenido: `git diff --ignore-cr-at-eol <commit anterior> <commit>`. Para saber de qué commit viene un renglón sin que aparezca este: `git blame --ignore-rev ab7e357 <archivo>`.
+- **`tests/correr.sh` empieza por ahí** (`46ee6b7`): si un archivo de texto, versionado o nuevo y no ignorado, está en LF o mezclado, falla y dice cuál. Probado con un archivo LF de mentira (falla y lo nombra) y sin él (pasa).
+- **Bash de Git lee bien los `.sh` en CRLF:** se probó un script con `set -e`, `if`, `for` y una comparación de texto, y `correr.sh` mismo. El clon de la segunda vuelta de la 0.11.4 ya había corrido `correr.sh` en CRLF.
+- En la sección 11, "No probado", los dos ítems de la prueba de avisos (`npm run avisos` y los avisos con la pantalla apagada) salieron de la lista de la galería a una propia, "De las pruebas del programa".
+
+| `git ls-files --eol` | Índice | Disco | Atributo | Archivos |
+|---|---|---|---|---|
+| Antes (`b43d07f`) | `i/lf` | `w/lf` | (ninguno) | 388 |
+| | `i/lf` | `w/crlf` | (ninguno) | 2 (`programa/src/pagina/explorar.js` y `programa/tests/sitio.js`) |
+| | `i/-text` | `w/-text` | (ninguno) | 44 (imágenes e íconos) |
+| Después (`ab7e357`) | `i/crlf` | `w/crlf` | `-text` | 391 (los 390 y el `.gitattributes`) |
+| | `i/-text` | `w/-text` | `-text` | 44 |
+
+`git ls-files --eol | Select-String 'i/lf|i/mixed'`, en PowerShell: **ninguna línea**.
+
+**Con qué se comprobó.**
+
+- **Un checkout limpio:** con el commit hecho, se sacó todo del índice y se volvió a sacar de HEAD (`git rm --cached -r -q .` y `git reset --hard HEAD`, que obliga a git a reescribir cada archivo). Los 435 quedaron iguales byte a byte a como estaban, `git status` y `git diff` vacíos, y cada archivo del disco igual a su objeto del índice, sin filtros.
+- **Un clon nuevo**, con `core.autocrlf=true`: los mismos 435 archivos, byte a byte, y `git status` vacío.
+- **Las suites, sobre lo commiteado (`46ee6b7`):**
+
+| Prueba | Resultado | Tiempo |
+|---|---|---|
+| `bash tests/correr.sh` (empieza por "Finales de línea OK") | 602 de 602 | 11 s |
+| `npm run prueba` | 313 de 313 | 12 min 32 s |
+| Extensión en el navegador: `SOLO=shadow node tests/e2e.js` | 174 de 174 | 4 min 46 s |
+| `node tests/e2e_211.js`, una tanda por vez: `iframes,cola,insignia` · `ritmo,espera` · `orden,…,menores` · `fondos` · `imagenes` · `desplegable` | 28 · 18 · 52 · 15 · 12 · 3 (128) | 6 min 41 s |
+| `npm run instalador`, desde `46ee6b7` (la carpeta de trabajo sin nada sin commitear fuera de los `.md`, antes y después) | armado (116 MB) | 42 s |
+| Instalado en otra carpeta (`/currentuser /S /D=…`) y `--humo` | HUMO OK | 13 s + 1 s |
+| Sobre el instalado: `tests/seccion.js` galería · cortar · capítulos | 54 · 7 · 15 | 5 min 1 s · 34 s · 24 s |
+| Sobre el instalado: `suspender.js` · `galeria-grande.js` | 7 · 14 | 1 min 2 s · 15 s |
+| Sobre el instalado: los avisos con sus botones apretados de verdad (`--prueba --avisos`, después de `prender-pantalla.ps1`) | 4 de 4 | 1 min 30 s |
+| Sobre el instalado: `galeria-larga.js` (300 páginas de 12 títulos) | 7 de 7 (3600 títulos, la ventana de 29,5 a 51,3 MB) | 23 min 50 s |
+| Desinstalado, `limpiar-avisos.ps1` y `-Mirar` con el instalado y el de desarrollo | "NADA DEL PROGRAMA: estado limpio", sin carpeta, clave, menú Inicio ni escritorio | 15 s + 5 s |
+
+**El paquete, igual al commit byte a byte:** los 13 archivos de `src/` que lleva el `app.asar` son los de `46ee6b7` sin ninguna diferencia (ninguno "igual salvo los finales de línea"), y los 6 de `generado/` son los que `generar.js` acababa de sacar de la extensión. El instalado contra el `app.asar` de `dist/`: 20 de 20 iguales byte a byte. En la 0.11.4 los dos paquetes solo coincidían normalizando los finales de línea; con `-text`, la carpeta de trabajo, el commit y un clon tienen los mismos bytes, y lo que se arma desde cualquiera de ellos es igual.
+
+**Lo que sigue abierto.**
+
+- **Un archivo nuevo escrito en LF** queda en LF: algunas herramientas de edición crean los archivos así, y git ya no lo arregla (eso es justamente `-text`). Hay que pasarlo a CRLF antes de commitearlo; `correr.sh` lo avisa.
+- **Las versiones viejas de la extensión** cambiaron sus finales de línea (no su contenido): la regla de no tocarlas es por su código, que sigue igual.
+- **Un bash que no sea el de Git para Windows** (Linux, WSL) no lee un `.sh` en CRLF (`$'\r': command not found`): para correr `correr.sh` en otra máquina hace falta el bash de Git o pasarlo antes a LF.

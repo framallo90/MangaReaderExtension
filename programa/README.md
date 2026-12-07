@@ -270,6 +270,7 @@ node tests/proxy-real.js https://one-piece-fans2.com/manga/es/todos/1104 --codig
 - **Las imágenes se piden con el Referer del capítulo,** como lo haría el navegador. Hay servidores que sin eso contestan 403.
 - **La interfaz no carga nada de internet por su cuenta.** Las tapas y las miniaturas de las páginas las pide el programa con la sesión de las páginas (y su Referer), las achica a 240 px de ancho y se las pasa a la interfaz ya como imagen incrustada.
 - **Los datos van siempre a la misma carpeta** (`%APPDATA%\manga-reader-programa`), se abra con `npm start` o instalado: `config.json` (opciones, plantilla, sagas, direcciones recientes, carpetas de tu colección), `links.json` (favoritos) y `descargas.json` (el registro de lo que se bajó).
+- **Los archivos de texto van en CRLF y git no los convierte** (`.gitattributes` de la raíz, con `-text`, desde el 06-12-2026): un clon trae los mismos bytes que la carpeta de trabajo, y el instalador armado desde un clon sale igual. Un archivo nuevo, en CRLF: `bash tests/correr.sh` (desde la raíz del repositorio) falla si alguno quedó en LF y dice cuál.
 
 ## Pruebas
 

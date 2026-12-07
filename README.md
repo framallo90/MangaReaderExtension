@@ -267,6 +267,15 @@ Lo que todavía le falta y cómo está armado: [programa/README.md](programa/REA
 
 Lo más nuevo arriba. El historial completo de la extensión está en la sección 15 de [DOCUMENTACION.md](DOCUMENTACION.md).
 
+### 06-12-2026 · Finales de línea (fase 0 de la 0.12.0)
+
+La casa en orden antes de la 0.12.0. No cambia nada de lo que hacen la extensión ni el programa.
+
+- **Git guarda los archivos tal cual, y todos los de texto van en CRLF** (`.gitattributes` con `-text`). Antes git los convertía al sacarlos y casi todos estaban en LF en la carpeta de trabajo, así que un clon nuevo no tenía los mismos bytes que esta carpeta y un instalador armado desde un clon no salía igual al armado acá. Ahora un clon trae exactamente lo mismo. El contenido no cambió: solo los finales de línea, en un commit aparte.
+- **`correr.sh` avisa** si un archivo de texto quedó en LF o mezclado, y dice cuál.
+- **Documentación:** los ítems de la prueba de avisos salieron de la lista de la galería a una propia.
+- Probado sobre lo commiteado (`46ee6b7`): las 602 comprobaciones en Node, las 313 del programa, las de la extensión en el navegador (174 y 128), y el instalador armado desde el commit, instalado en otra carpeta y probado ahí (las secciones de la galería, de cortar y de capítulos, la suspensión, la galería grande y la larga, y los avisos con sus botones). El paquete es igual byte a byte al commit. Al final se desinstaló y Windows quedó sin nada del programa.
+
 ### 05-12-2026 · Extensión 2.11.5 y programa 0.11.4
 
 Lo que quedaba abierto, cerrado, y lo que encontraron las pruebas nuevas.
