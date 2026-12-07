@@ -8,6 +8,14 @@ cd "$(dirname "$0")/.."
 V="${1:-$(node tests/ultima_version.js)}"
 DIR="$V/manga-reader-ext"
 echo "== Versión: $V"
+# Finales de línea (06-12-2026): los archivos de texto van en CRLF y git no los convierte
+# (.gitattributes con -text). Uno nuevo escrito en LF, o uno a medias, quedaría con i/lf o
+# i/mixed al commitearlo
+if git rev-parse --git-dir >/dev/null 2>&1; then
+  MAL=$(git ls-files --eol --cached --others --exclude-standard | grep -E '(i|w)/(lf|mixed)' || true)
+  if [ -n "$MAL" ]; then echo "Archivos de texto que no están en CRLF:"; echo "$MAL"; exit 1; fi
+  echo "Finales de línea OK"
+fi
 for f in content.js background.js offscreen.js popup.js opciones.js sagas.js sitios.js agrupar.js plantilla.js estilos.js ajustes.js; do
   if [ -f "$DIR/$f" ]; then node --check "$DIR/$f"; fi
 done && echo "Sintaxis OK"

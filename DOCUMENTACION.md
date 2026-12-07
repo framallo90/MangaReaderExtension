@@ -1289,6 +1289,8 @@ El 22-11-2026, con la 2.8.4 y con ventana (pestañas en segundo plano como en el
   - **Una corrida de horas de verdad contra un sitio real.** La de 300 páginas de la 0.11.2 es un recorte, con un catálogo servido en esta máquina; contra un sitio real, lo más largo son 66 páginas.
   - **Una marca hecha en el último segundo y medio antes de que el programa muera sin cerrarse** (administrador de tareas, corte de luz con la máquina prendida) se pierde: las marcas se escriben juntas (16.12, punto 1). Cerrándolo, no; y desde la 0.11.3, tampoco si la máquina se suspende o Windows se apaga (16.13).
   - **La suspensión y el apagado de Windows de verdad.** La 0.11.3 se probó haciéndole llegar al programa los eventos (`suspend`, `session-end`) desde su proceso principal; la máquina no se suspendió ni se apagó (16.13).
+
+- **De las pruebas del programa** (hasta el 06-12-2026 estaban en la lista de la galería, que no es de lo que hablan):
   - **Los avisos de Windows con la pantalla apagada** no salen en pantalla (van al centro de notificaciones): es de Windows, y la prueba de avisos ahora lo dice en vez de fallar raro. Desde la 0.11.3, `tests/prender-pantalla.ps1` la prende de verdad antes de la prueba (16.13).
   - ~~`npm run avisos` contra el programa de desarrollo no se volvió a correr después de cambiar `avisos.js` y `clic-aviso.ps1` en la 0.11.2~~: se corrió el 05-12-2026, con la 0.11.3, desde cero: 4 de 4 ("Programa 0.11.3").
 
