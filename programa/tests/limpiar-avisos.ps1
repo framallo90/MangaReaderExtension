@@ -5,9 +5,11 @@
       el Electron.lnk que crea Electron al mostrar el primer aviso; instalado, el del instalador);
     - las claves CLSID de HKCU cuyo LocalServer32 es uno de esos ejecutables (las crea Electron
       para los botones del aviso);
-    - HKCU\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\ar.mangareader.programa
-      y HKCU\Software\Classes\AppUserModelId\ar.mangareader.programa, si están;
+    - HKCU\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\<identificador>
+      y HKCU\Software\Classes\AppUserModelId\<identificador>, si están;
     - los avisos del programa que queden en el centro de notificaciones.
+  Con los dos identificadores de avisos: ar.mangareader.programa (el instalado) y, desde la 0.12.0,
+  ar.mangareader.programa.desarrollo (npm start, sin empaquetar).
   Lo que apunta a otro ejecutable (otro programa hecho con Electron, por ejemplo) no se toca.
 
   Uso:
@@ -25,7 +27,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false } catch { }
-$aumid = 'ar.mangareader.programa'
+$aumids = @('ar.mangareader.programa', 'ar.mangareader.programa.desarrollo')
 $Ejecutable = @($Ejecutable | ForEach-Object { $_ -split '[|]' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 if (-not $Ejecutable.Count) { $Ejecutable = @((Join-Path $PSScriptRoot '..\node_modules\electron\dist\electron.exe')) }
 $exes = @($Ejecutable | ForEach-Object { [IO.Path]::GetFullPath($_).ToLowerInvariant() })
@@ -75,19 +77,21 @@ if (Test-Path $clsids) {
   }
 }
 
-# 3) Los ajustes de avisos del programa (por su identificador)
-foreach ($clave in @("HKCU:\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\$aumid", "HKCU:\Software\Classes\AppUserModelId\$aumid")) {
-  if (-not (Test-Path $clave)) { continue }
-  $quedan++
-  if (-not $Mirar) { Remove-Item -LiteralPath $clave -Recurse -Force }
-  Write-Output ("clave ${verba}: " + $clave)
+# 3) Los ajustes de avisos del programa (por sus identificadores)
+foreach ($aumid in $aumids) {
+  foreach ($clave in @("HKCU:\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\$aumid", "HKCU:\Software\Classes\AppUserModelId\$aumid")) {
+    if (-not (Test-Path $clave)) { continue }
+    $quedan++
+    if (-not $Mirar) { Remove-Item -LiteralPath $clave -Recurse -Force }
+    Write-Output ("clave ${verba}: " + $clave)
+  }
 }
 
 # 4) Los avisos del programa que queden en el centro de notificaciones
 if (-not $Mirar) {
   try {
     [void][Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]
-    [Windows.UI.Notifications.ToastNotificationManager]::History.Clear($aumid)
+    foreach ($aumid in $aumids) { [Windows.UI.Notifications.ToastNotificationManager]::History.Clear($aumid) }
     Write-Output "centro de notificaciones: sin avisos del programa"
   } catch { Write-Output ("centro de notificaciones: no se pudo limpiar (" + $_.Exception.Message + ")") }
 }

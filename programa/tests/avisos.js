@@ -62,9 +62,12 @@ async function sinAvisoEnPantalla(texto, hastaMs = 20000) {
 }
 
 // Saca del centro de notificaciones (y de la pantalla) los avisos del programa: si quedara uno de
-// una corrida anterior, el clic le podría llegar a ese, que es de un proceso que ya no está
+// una corrida anterior, el clic le podría llegar a ese, que es de un proceso que ya no está. Los del
+// identificador del programa que corre (desde la 0.12.0 el de desarrollo tiene uno propio; un programa
+// anterior no lo dice, y es el de siempre)
+let aumid = 'ar.mangareader.programa';
 const limpiarAvisos = () => {
-  const ps = "[void][Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]; [Windows.UI.Notifications.ToastNotificationManager]::History.Clear('ar.mangareader.programa')";
+  const ps = `[void][Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]; [Windows.UI.Notifications.ToastNotificationManager]::History.Clear('${aumid}')`;
   try { execFileSync('powershell.exe', ['-NoProfile', '-Command', ps], { encoding: 'utf8', windowsHide: true }); return true; } catch { return false; }
 };
 
@@ -87,7 +90,8 @@ module.exports = async function probar(api) {
   const soloPdf = { pdf: true, cbz: false, imgs: false };
   const estados = (cola) => cola.map(t => `${t.nombre || t.texto}: ${t.estado}`).join(' ; ');
   console.log(`== Avisos de Windows con botones · ${hora()} · Windows ${os.release()} · Electron ${process.versions.electron}`);
-  console.log(`  programa: ${api.empaquetado ? 'instalado' : 'sin instalar (npm)'} · ${api.ejecutable}`);
+  if (api.aumid) aumid = api.aumid;
+  console.log(`  programa: ${api.empaquetado ? 'instalado' : 'sin instalar (npm)'} · ${api.ejecutable} · identificador de avisos: ${aumid}`);
   // Lo que hizo al arrancar: si el acceso directo no estaba (instalación limpia), lo tuvo que preparar
   const alArrancar = api.estadoAvisos ? api.estadoAvisos() : '(esta versión no lo dice)';
   console.log(`  al arrancar: ${alArrancar}${/ya estaba/.test(alArrancar) ? '' : ' → corrida desde cero: el primer aviso es el primero que ve Windows'}`);

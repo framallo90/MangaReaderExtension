@@ -32,7 +32,11 @@ const DIR_PRUEBAS = PRUEBA ? (process.argv.find(a => a.startsWith('--pruebas='))
 // con "npm start" o instalado: si no, al instalarlo arrancaría sin los favoritos. MR_DATOS (solo
 // para pruebas, 0.10.4) usa otra: así se pueden abrir dos veces sin tocar los datos de verdad.
 app.setPath('userData', process.env.MR_DATOS || path.join(app.getPath('appData'), 'manga-reader-programa'));
-const AUMID = 'ar.mangareader.programa';
+// El identificador de los avisos de Windows (AUMID). Desde la 0.12.0 el programa de desarrollo (npm
+// start, sin empaquetar) usa uno propio: con el mismo en los dos, Windows le mandaba al de desarrollo los
+// botones del aviso del instalado (visto el 05-12-2026: 1 de 4). El instalado conserva el de siempre,
+// que es también el appId del instalador (package.json).
+const AUMID = app.isPackaged ? 'ar.mangareader.programa' : 'ar.mangareader.programa.desarrollo';
 app.setAppUserModelId(AUMID);     // para que Windows muestre los avisos con el nombre del programa
 
 // ── Configuración ────────────────────────────────────
@@ -1389,7 +1393,7 @@ app.whenReady().then(async () => {
       // (0.10.4) por dónde se supo que la página pidió esperar, las ventanas de páginas abiertas y
       // una demora antes de escribir cada archivo del armador (para cortar un intento en el medio)
       ultimaDeteccion: () => ultimaDeteccion, ventanasDePaginas: () => [...ventanasDePaginas], demorarGuardado: (ms) => { demoraDeGuardado = +ms || 0; },
-      estadoAvisos: () => estadoAvisos, empaquetado: app.isPackaged, ejecutable: process.execPath,
+      estadoAvisos: () => estadoAvisos, empaquetado: app.isPackaged, ejecutable: process.execPath, aumid: AUMID,
       // (0.11.0) la galería del sitio
       galerias })
       .catch((e) => { console.log('FALLA la prueba se cortó: ' + (e.stack || e)); return 1; });
