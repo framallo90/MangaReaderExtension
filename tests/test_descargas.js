@@ -731,7 +731,9 @@ const brief = (r) => `páginas=${r.pages} fallidas=[${r.failed}] archivos=[${r.f
       return { ok: true, status: 200, headers: { get: () => null }, arrayBuffer: async () => JPG() };
     };
     let r;
-    try { r = await off.loadAll([1, 2, 3, 4, 5].map(n => `https://s.com/cap/${n}.jpg`), 'j', false); }
+    // (2.11.8: las opciones de loadAll van en un objeto; hasta la 2.11.7, sueltas)
+    const urls5 = [1, 2, 3, 4, 5].map(n => `https://s.com/cap/${n}.jpg`);
+    try { r = await (off.loadAll.length >= 3 ? off.loadAll(urls5, 'j', false) : off.loadAll(urls5, { jobId: 'j', wantPdf: false })); }
     finally {
       globalThis.fetch = real.fetch;
       if (real.ajustes === undefined) delete globalThis.MR_AJUSTES; else globalThis.MR_AJUSTES = real.ajustes;
@@ -743,6 +745,143 @@ const brief = (r) => `páginas=${r.pages} fallidas=[${r.failed}] archivos=[${r.f
     eq('429 sin Retry-After en la 1.ª imagen: el armador le pasa el estado a esperaReintento, pone el freno del sitio y la 5.ª, de la misma carpeta, no se pide hasta que el freno se va (2.11.7)',
       `${r.pages.filter(Boolean).length} de 5 · pedidos: ${pedidos.length} (la 1: ${vez[1]}, la 5: ${vez[5]}) · esperaReintento recibió: ${estados.join(',')} · la 5 se pidió ${tras >= 8 ? 'después del freno' : `antes de que se fuera el freno (${tras} ms después del 429)`}`,
       '5 de 5 · pedidos: 6 (la 1: 2, la 5: 1) · esperaReintento recibió: 429 · la 5 se pidió después del freno');
+  }
+
+  // ── (2.11.8) El freno en traer y en desdeSvg, el ritmo de las opciones hasta cada pedido, y de punta a punta ──
+  // Las de plomería, con el mismo patrón que la de arriba: MR_AJUSTES.esperaReintento reemplazado por 10 ms (no se
+  // miden los 60 s: eso lo prueba test_ajustes.js sobre la función pura), anotando el estado y el ritmo que recibe.
+  // (FORZAR=1: también contra una versión anterior, para ver qué no andaba.)
+  if (process.env.FORZAR || VER[0] > 2 || (VER[0] === 2 && (VER[1] > 11 || (VER[1] === 11 && VER[2] >= 8)))) {
+    const dirExt = path.resolve(process.argv[2]);
+    const A = require(path.join(dirExt, 'ajustes.js'));
+    const off = require(path.join(dirExt, 'offscreen.js'));
+    const JPG_B = [0xFF, 0xD8, 0xFF, 0xE0, 0, 2, 0xFF, 0xD9];                    // un JPG mínimo
+    const cargar = (urls, o) => (off.loadAll.length >= 3 ? off.loadAll(urls, o.jobId, o.wantPdf, o.cortar) : off.loadAll(urls, o));
+    const OTRA_VEZ = 'HTTP 429: el sitio volvió a pedir esperar, sin decir cuánto';
+    // `responde(ruta, vez, frenoPuesto)`: lo que contesta el sitio simulado a cada pedido ({ status } sin Retry-After,
+    // { svg } o null: el JPG). `frenoPuesto` se cumple cuando el armador avisa la primera espera (después de poner el freno).
+    const conSitio = async (responde, fn) => {
+      const real = { fetch: globalThis.fetch, chrome: globalThis.chrome, ajustes: globalThis.MR_AJUSTES };
+      const llamadas = [], pedidos = [], vez = {};
+      let avisar;
+      const frenoPuesto = new Promise(r => { avisar = r; });
+      globalThis.MR_AJUSTES = { ...A, esperaReintento: (i, ra, ahora, status, ritmo) => { llamadas.push(`${status}${ritmo && ritmo.espera429 != null ? ` (ritmo ${ritmo.espera429} s)` : ''}`); return 10; } };
+      globalThis.chrome = { runtime: { sendMessage: async (m) => { if (m.espera != null) avisar(); } } };
+      globalThis.fetch = async (u) => {
+        const k = u.replace('https://s.com', '');
+        vez[k] = (vez[k] || 0) + 1;
+        pedidos.push({ k, hora: Date.now() });
+        const r = await responde(k, vez[k], frenoPuesto);
+        if (r && r.status) return { ok: false, status: r.status, headers: { get: (h) => (/^retry-after$/i.test(h) && r.retryAfter != null ? r.retryAfter : null) } };
+        const cuerpo = r && r.svg ? new TextEncoder().encode(r.svg) : Uint8Array.from(JPG_B);
+        return { ok: true, status: 200, headers: { get: () => null }, arrayBuffer: async () => cuerpo.buffer };
+      };
+      let res, error = '';
+      try { res = await fn(); } catch (e) { error = e.message; }
+      finally {
+        globalThis.fetch = real.fetch;
+        if (real.ajustes === undefined) delete globalThis.MR_AJUSTES; else globalThis.MR_AJUSTES = real.ajustes;
+        if (real.chrome === undefined) delete globalThis.chrome; else globalThis.chrome = real.chrome;
+      }
+      return { res, error, llamadas, pedidos, vez };
+    };
+    const despues = (ms, que) => (ms >= 8 ? 'después del freno' : `antes de que se fuera el freno (${ms} ms después del ${que})`);
+
+    // 1) traer pide de a una: la 1.ª dirección responde 429 sin cabecera siempre. Espera, al segundo 429 se da por
+    // vencida y el freno queda puesto: la 2.ª no se pide hasta que se va. (Hasta la 2.11.7, la 1.ª se pedía 4 veces
+    // y la 2.ª salía enseguida detrás del último 429.)
+    const t1 = await conSitio((k) => (k === '/cap/1.jpg' ? { status: 429 } : null),
+      () => off.traer(['https://s.com/cap/1.jpg', 'https://s.com/cap/2.jpg'], { ritmo: { espera429: 7 } }));
+    const ultimo429 = t1.pedidos.filter(p => p.k === '/cap/1.jpg').pop(), la2 = t1.pedidos.find(p => p.k === '/cap/2.jpg');
+    eq('traer: la 1.ª dirección responde 429 sin cabecera; al segundo se da por vencida y la 2.ª, del mismo sitio, no se pide hasta que el freno se va; esperaReintento recibe el ritmo (2.11.8)',
+      `la 1.ª: ${(t1.res && t1.res[0] && t1.res[0].error) || t1.error || 'salió'} · pedidos: la 1.ª ${t1.vez['/cap/1.jpg']}, la 2.ª ${t1.vez['/cap/2.jpg'] || 0} · la 2.ª se pidió ${la2 ? despues(la2.hora - ultimo429.hora, 'último 429') : 'nunca'} · la 2.ª: ${(t1.res && t1.res[1] && t1.res[1].tipo) || '?'} · esperaReintento recibió: ${t1.llamadas.join(', ')}`,
+      `la 1.ª: ${OTRA_VEZ} · pedidos: la 1.ª 2, la 2.ª 1 · la 2.ª se pidió después del freno · la 2.ª: jpg · esperaReintento recibió: 429 (ritmo 7 s), 429 (ritmo 7 s)`);
+
+    // 2) desdeSvg: la página 2 es un SVG que trae su imagen por dirección, y llega cuando el freno ya está puesto (la 1
+    // recibió un 429 sin cabecera). El pedido de esa imagen espera el freno del armado; ella también recibe un 429 la
+    // primera vez, y su espera lleva el ritmo.
+    const SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="420" height="640"><image href="https://s.com/cap/img/2.jpg" width="420" height="640"/></svg>';
+    let t429 = 0;
+    const s2 = await conSitio(async (k, n, frenoPuesto) => {
+      if (k === '/cap/1.jpg' && n === 1) { t429 = Date.now(); return { status: 429 }; }
+      if (k === '/cap/2.svg') { await frenoPuesto; return { svg: SVG }; }
+      if (k === '/cap/img/2.jpg' && n === 1) return { status: 429 };
+      return null;
+    }, () => cargar(['https://s.com/cap/1.jpg', 'https://s.com/cap/2.svg'], { jobId: 'j', wantPdf: false, ritmo: { espera429: 7 } }));
+    const img = s2.pedidos.find(p => p.k === '/cap/img/2.jpg');
+    eq('desdeSvg: el SVG de la página 2 trae su imagen por dirección y llega con el freno puesto; el pedido de esa imagen espera el freno del armado, y su espera lleva el ritmo (2.11.8)',
+      `${s2.error || `${s2.res.pages.filter(Boolean).length} de 2 (la 2: ${s2.res.pages[1] ? s2.res.pages[1].ext : 'falta'})`} · la imagen del SVG se pidió ${img ? despues(img.hora - t429, '429') : 'nunca'}, ${s2.vez['/cap/img/2.jpg'] || 0} veces · esperaReintento recibió: ${s2.llamadas.join(', ')}`,
+      '2 de 2 (la 2: jpg) · la imagen del SVG se pidió después del freno, 2 veces · esperaReintento recibió: 429 (ritmo 7 s), 429 (ritmo 7 s)');
+
+    // 3) El ritmo, del pedido del service worker a cada fetchRetry: build → loadAll → fetchRetry → esperaReintento
+    const s3 = await conSitio((k, n) => (k === '/cap/1.jpg' && n === 1 ? { status: 429 } : null),
+      () => off.build({ urls: ['https://s.com/cap/1.jpg'], formats: {}, jobId: 'j', ritmo: { espera429: 7 } }));
+    eq('build le pasa el ritmo del pedido a loadAll, y loadAll a cada pedido: esperaReintento lo recibe (2.11.8)',
+      `${s3.error || `${s3.res.pages} página`} · esperaReintento recibió: ${s3.llamadas.join(', ')}`, '1 página · esperaReintento recibió: 429 (ritmo 7 s)');
+    // El freno, solo donde se pedía: con cada espera (como hasta la 2.11.7) y con el corte del segundo 429 sin
+    // cabecera. Un 503 o un 429 con cabecera que agotan sus WAIT_RETRIES esperas no lo ponen una vez más.
+    // (Un Map que cuenta cada vez que se pone; la firma de fetchRetry, según la versión.)
+    const veces = async (respuestas) => {
+      class Contado extends Map { set(k, v) { this.puestas = (this.puestas || 0) + 1; return super.set(k, v); } }
+      const freno = new Contado();
+      const nueva = !(VER[0] === 2 && (VER[1] < 11 || (VER[1] === 11 && VER[2] < 8)));
+      const s = await conSitio((k, n) => respuestas[n - 1] || null,
+        () => (nueva ? off.fetchRetry('https://s.com/cap/1.jpg', { freno }) : off.fetchRetry('https://s.com/cap/1.jpg', freno)));
+      return `${s.error ? 'falla' : 'sale'} con ${s.vez['/cap/1.jpg']} pedidos, freno ${freno.puestas || 0}`;
+    };
+    const W = +(fs.readFileSync(path.join(dirExt, 'offscreen.js'), 'utf8').match(/const WAIT_RETRIES = (\d+)/) || [])[1];
+    const n503 = Array.from({ length: W + 1 }, () => ({ status: 503, retryAfter: '1' }));
+    const n429 = Array.from({ length: W + 1 }, () => ({ status: 429, retryAfter: '1' }));
+    eq(`  el freno, solo con cada espera y con el corte: un 503 con Retry-After ${W + 1} veces y un 429 con Retry-After ${W + 1} veces lo ponen ${W} (como antes); dos 429 sin cabecera, 2 (la espera y el corte) (2.11.8)`,
+      `503: ${await veces(n503)} · 429 con cabecera: ${await veces(n429)} · 429 sin cabecera: ${await veces([{ status: 429 }, { status: 429 }])}`,
+      `503: sale con ${W + 2} pedidos, freno ${W} · 429 con cabecera: falla con ${W + 1} pedidos, freno ${W} · 429 sin cabecera: falla con 2 pedidos, freno 2`);
+
+    // y el service worker lo lee de chrome.storage.local y lo manda con el pedido (el documento offscreen no puede leerlo)
+    const vistos = {};
+    const sw = setup({ build: (m) => { vistos[m.action] = m; return m.action === 'traer' ? { ok: true, r: [] } : { ok: true, pages: 2, failed: [], files: [] }; }, guardado: { ritmo: { pausa: 1, espera429: 7 } } });
+    await sw.ctx.runBuild({ ...REQ, formats: {} }, SENDER);
+    await Promise.race([pedido(sw, { action: 'traerImagenes', urls: ['https://s.com/1.jpg'] }), wait(500)]);
+    const sinRitmo = setup({ build: (m) => { vistos['sin ' + m.action] = m; return { ok: true, pages: 2, failed: [], files: [] }; } });
+    await sinRitmo.ctx.runBuild({ ...REQ, formats: {} }, SENDER);
+    const ritmoDe = (m) => (!m ? '(no llegó)' : m.ritmo ? `espera429 ${m.ritmo.espera429}` : String(m.ritmo));
+    eq('  el service worker lee el ritmo guardado y lo manda en el pedido de armar y en el de traer; sin ritmo guardado, null (2.11.8)',
+      `build: ${ritmoDe(vistos.build)} · traer: ${ritmoDe(vistos.traer)} · sin ritmo guardado: ${ritmoDe(vistos['sin build'])}`, 'build: espera429 7 · traer: espera429 7 · sin ritmo guardado: null');
+
+    // 4) De punta a punta, contra un servidor de verdad en 127.0.0.1 (puerto 0, sin internet) y con el fetch real:
+    // la primera respuesta de la imagen es un 429 sin Retry-After y la segunda, el JPG. RITMO_DEFECTO.espera429
+    // bajado a 1 s mientras dura la prueba. (Cierra lo de "ninguna prueba manda un 429 sin cabecera a una imagen"
+    // sin que la suite tarde tres minutos.)
+    const http = require('http');
+    const JPG_BUF = Buffer.from(JPG_B);
+    const horas = [];
+    const srv = http.createServer((req, res) => {
+      horas.push(Date.now());
+      if (horas.length === 1) { res.writeHead(429, { 'Content-Type': 'text/plain; charset=utf-8' }); return res.end('esperá'); }
+      res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': JPG_BUF.length });
+      res.end(JPG_BUF);
+    });
+    const real4 = { chrome: globalThis.chrome, ajustes: globalThis.MR_AJUSTES };
+    const espera429 = A.RITMO_DEFECTO.espera429;
+    let r4 = null, e4 = '';
+    try {
+      await new Promise((ok, mal) => { srv.once('error', mal); srv.listen(0, '127.0.0.1', ok); });
+      A.RITMO_DEFECTO.espera429 = 1;
+      globalThis.MR_AJUSTES = A;
+      globalThis.chrome = { runtime: { sendMessage: async () => {} } };
+      r4 = await cargar([`http://127.0.0.1:${srv.address().port}/cap/1.jpg`], { jobId: 'j', wantPdf: false });
+    } catch (e) { e4 = e.message; }
+    finally {
+      A.RITMO_DEFECTO.espera429 = espera429;
+      if (real4.ajustes === undefined) delete globalThis.MR_AJUSTES; else globalThis.MR_AJUSTES = real4.ajustes;
+      if (real4.chrome === undefined) delete globalThis.chrome; else globalThis.chrome = real4.chrome;
+      srv.closeAllConnections();
+      await new Promise(ok => srv.close(() => ok()));
+    }
+    const entre = horas.length > 1 ? horas[1] - horas[0] : -1;
+    // (menos de 1,8 s: es el segundo del ritmo de fábrica bajado, no los 2 s de antes de la 2.11.7)
+    eq('de punta a punta, contra un servidor en 127.0.0.1: la imagen responde 429 sin Retry-After y después el JPG; con el ritmo de fábrica bajado a 1 s, dos pedidos con al menos 900 ms entre uno y otro, y la imagen sale entera (2.11.8)',
+      `${e4 ? e4 + ' · ' : ''}pedidos: ${horas.length} · entre el 1.º y el 2.º: ${entre >= 900 && entre < 1800 ? 'entre 0,9 y 1,8 s' : entre + ' ms'} · la imagen: ${r4 && r4.pages[0] && Buffer.from(r4.pages[0].data).equals(JPG_BUF) ? 'entera' : 'no salió'} · el ritmo de fábrica quedó en ${A.RITMO_DEFECTO.espera429} s`,
+      'pedidos: 2 · entre el 1.º y el 2.º: entre 0,9 y 1,8 s · la imagen: entera · el ritmo de fábrica quedó en 60 s');
   }
   fin();
 })();

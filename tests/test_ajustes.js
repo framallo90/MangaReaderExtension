@@ -36,6 +36,12 @@ const { eq, fin } = probador();
   eq('  503 sin Retry-After: 2, 4 y 8 segundos, como siempre', [0, 1, 2].map(i => A.esperaReintento(i, '', AHORA_429, 503)).join(','), '2000,4000,8000');
   eq('  429 con Retry-After: 30 → 30 s, lo que dice', A.esperaReintento(0, '30', AHORA_429, 429), 30000);
   eq('  429 con un Retry-After que no se entiende → el minuto, como si no estuviera', A.esperaReintento(1, 'pronto', AHORA_429, 429), 60000);
+  // (2.11.8) La espera de un 429 sin cabecera sale del ritmo de las opciones (ritmo.espera429), como la del lote
+  const conRitmo = (ritmo, ra = '') => A.esperaReintento(0, ra, AHORA_429, 429, ritmo);
+  eq('429 sin Retry-After con un ritmo de 5 s: 5000, y el tope de 2 minutos se sigue respetando (un ritmo de 600 da 120000); sin ritmo, 60000 (2.11.8)',
+    `${conRitmo({ espera429: 5 })} · ${conRitmo({ espera429: 600 })} · ${conRitmo(undefined)}`, '5000 · 120000 · 60000');
+  eq('  con 0, el piso de 250 ms (se reintenta enseguida); con Retry-After, lo que dice el sitio aunque el ritmo diga otra cosa; el 503 no mira el ritmo',
+    `${conRitmo({ espera429: 0 })} · ${conRitmo({ espera429: 5 }, '30')} · ${A.esperaReintento(1, '', AHORA_429, 503, { espera429: 5 })}`, '250 · 30000 · 4000');
   eq('reconoce el motivo "el sitio pidió esperar"', [A.pidioEsperar('No se pudo leer ninguna página (HTTP 429)'), A.pidioEsperar('HTTP 429: el sitio pidió esperar'), A.pidioEsperar('Sin páginas (encontré 0)')].join(','), 'true,true,false');
   // (2.11.1) Un 503 es el mismo pedido que un 429; un 500 o un 404 son otra cosa
   eq('  un 503 cuenta igual que un 429, en la página o en las imágenes; un 500 y un 404, no',
@@ -155,9 +161,17 @@ const { eq, fin } = probador();
       return `${fin} · ${pedidos} pedidos · esperas: ${esperas.join(',') || 'ninguna'}`;
     };
     eq('una página que responde 429 con Retry-After: 1 → espera lo que dice y sale', await bajar([{ status: 429, retryAfter: '1' }, {}]), '8 bytes · 2 pedidos · esperas: 1000');
-    // (2.11.7) Hasta la 2.11.6, un 429 sin Retry-After esperaba 2, 4 y 8 segundos; desde la 2.11.7, un minuto cada vez
-    eq('  429 sin Retry-After, tres veces → un minuto cada vez (hasta la 2.11.6, 2, 4 y 8 s), y a la cuarta sale', await bajar([429, 429, 429, {}]), '8 bytes · 4 pedidos · esperas: 60000,60000,60000');
-    eq('  429 siempre → se reintenta 3 veces y queda en falla con su motivo', await bajar([429]), 'HTTP 429 · 4 pedidos · esperas: 60000,60000,60000');
+    // (2.11.7) Hasta la 2.11.6, un 429 sin Retry-After esperaba 2, 4 y 8 segundos; desde la 2.11.7, un minuto.
+    // (2.11.8) Y el segundo 429 sin cabecera seguido de la misma imagen la da por vencida, con el motivo, en vez de
+    // esperar dos minutos más (en la 2.11.7: tres minutos, y "tres veces y a la cuarta sale" salía a la cuarta)
+    const OTRA_VEZ = 'HTTP 429: el sitio volvió a pedir esperar, sin decir cuánto';
+    eq('  429 sin Retry-After una vez y después sirve → un minuto y sale', await bajar([429, {}]), '8 bytes · 2 pedidos · esperas: 60000');
+    eq('  429 sin Retry-After tres veces → un minuto, y al segundo 429 se da por vencida con el motivo: no llega a la cuarta (2.11.8)', await bajar([429, 429, 429, {}]), `${OTRA_VEZ} · 2 pedidos · esperas: 60000`);
+    eq('  429 siempre → 2 pedidos y una espera de un minuto, y queda en falla con su motivo (2.11.8; antes, 4 pedidos y tres minutos)', await bajar([429]), `${OTRA_VEZ} · 2 pedidos · esperas: 60000`);
+    eq('  429 con un Retry-After que no se entiende cuenta como sin cabecera: al segundo, se da por vencida (2.11.8)', await bajar([{ status: 429, retryAfter: 'pronto' }, { status: 429, retryAfter: 'pronto' }, {}]), `${OTRA_VEZ} · 2 pedidos · esperas: 60000`);
+    eq('  429 con Retry-After tres veces y a la cuarta sale: el sitio dice cuánto, se respeta hasta 3 veces (2.11.8: el corte es solo sin cabecera)',
+      await bajar([{ status: 429, retryAfter: '1' }, { status: 429, retryAfter: '1' }, { status: 429, retryAfter: '1' }, {}]), '8 bytes · 4 pedidos · esperas: 1000,1000,1000');
+    eq('  un 429 sin cabecera y después uno con Retry-After: 2 → se espera lo que dice el segundo y sale (2.11.8)', await bajar([429, { status: 429, retryAfter: '2' }, {}]), '8 bytes · 3 pedidos · esperas: 60000,2000');
     eq('  503 sin Retry-After, tres veces → 2, 4 y 8 segundos, y a la cuarta sale (2.11.7: el 503 sigue como antes)', await bajar([503, 503, 503, {}]), '8 bytes · 4 pedidos · esperas: 2000,4000,8000');
     eq('  503 con Retry-After también se espera', await bajar([{ status: 503, retryAfter: '3' }, {}]), '8 bytes · 2 pedidos · esperas: 3000');
     // (2.11.6) La prueba del pedido: responde 503 tres veces y después sirve → a la cuarta sale, con las tres esperas
@@ -195,7 +209,9 @@ const { eq, fin } = probador();
       };
       let fin;
       try {
-        const r = await off.loadAll(Array.from({ length: cuantas }, (_, i) => `https://s.com/${i + 1}.jpg`), 'j', false, cortar);
+        // (2.11.8: las opciones de loadAll van en un objeto; hasta la 2.11.7, sueltas)
+        const urls = Array.from({ length: cuantas }, (_, i) => `https://s.com/${i + 1}.jpg`);
+        const r = await (off.loadAll.length >= 3 ? off.loadAll(urls, 'j', false, cortar) : off.loadAll(urls, { jobId: 'j', wantPdf: false, cortar }));
         fin = detalle ? detalle(r, { porPagina, horas })
           : `${r.pages.filter(Boolean).length} de ${cuantas} · faltó: ${r.failed.join(',') || 'ninguna'} · esperar: ${r.esperar ? `${r.esperar.status} (Retry-After: ${r.esperar.retryAfter || 'no vino'})` : 'no'}`;
       } catch (e) { fin = `${e.message} · esperar: ${e.esperar ? e.esperar.status : 'no'}`; }

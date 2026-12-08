@@ -449,15 +449,54 @@ const AREAS = {
     await p5.close();
     await b.ext.eval(`chrome.storage.local.remove(['cola', 'ritmo'])`);
 
-    // La página de opciones
+    // (2.11.8) Una imagen que responde 429 SIN Retry-After: espera lo que dice el ritmo guardado (acá, 2 s) y no el
+    // minuto de fábrica, y a la segunda sale. Hasta la 2.11.7 la imagen no miraba el ritmo: esperaba siempre un minuto.
+    // (FORZAR=1: también contra una versión anterior, para ver el rojo; tarda ese minuto.)
+    const desde2118 = !!process.env.FORZAR || w1 > 2 || (w1 === 2 && (w2 > 11 || (w2 === 11 && w3 >= 8)));
+    if (desde2118) {
+      await b.setStorage({ ritmo: { pausa: 0, espera429: 2 } });
+      const horas = [];
+      estado.imagen = (u, req) => {
+        if (u !== '/fx/img/sincabecera/2/3.jpg' || req.headers.accept !== 'image/*') return null;     // solo cuando la pide la extensión para guardarla
+        horas.push(Date.now());
+        return horas.length === 1 ? { status: 429 } : null;                                          // la primera vez, 429 sin Retry-After
+      };
+      const finS = await lotear(S + '/fx/sincabecera/?caps=3');
+      const entre = horas.length > 1 ? horas[1] - horas[0] : -1;
+      eq('(2.11.8) 429 SIN Retry-After en una imagen: espera lo que dice el ritmo guardado (2 s, no el minuto de fábrica), a la segunda sale y el capítulo queda entero',
+        `${finS.split('\n')[0]} · capítulo 2: ${await pdfDe(pdf('Serie Sincabecera', 2), 3000)} · pedidos del armador a la imagen: ${horas.length} · entre uno y otro: ${entre >= 1800 && entre < 10000 ? 'unos 2 s' : entre + ' ms'}`,
+        '✅ Listo: 3 capítulos guardados · capítulo 2: 6 × 420x640 · pedidos del armador a la imagen: 2 · entre uno y otro: unos 2 s');
+      estado.imagen = null;
+      await b.ext.eval(`chrome.storage.local.remove(['cola', 'ritmo'])`);
+    }
+
+    // La página de opciones (2.11.8: con el campo de la espera ante un 429 sin cabecera, ritmoEspera)
+    const campos = ['ritmoPausa', 'ritmoCada', 'ritmoSeg', 'ritmoConc'].concat(desde2118 ? ['ritmoEspera'] : []);
+    const valores = `[${campos.map(i => `'${i}'`).join(', ')}].map(i => document.getElementById(i) ? document.getElementById(i).value : '(no está)').join(' · ')`;
     await b.ext.eval(`location.reload()`);
     await b.ext.waitFor(`document.readyState === 'complete' && !!document.querySelector('#ritmoGuardar') && document.querySelector('#ritmoPausa').value !== ''`, 'la sección del ritmo en opciones');
-    eq('opciones: sin nada guardado muestra el ritmo de siempre', await b.ext.eval(`['ritmoPausa', 'ritmoCada', 'ritmoSeg', 'ritmoConc'].map(i => document.getElementById(i).value).join(' · ')`), '1.5 · 0 · 30 · 6');
-    await b.ext.eval(`(() => { const v = { ritmoPausa: '25', ritmoCada: '10', ritmoSeg: '45', ritmoConc: '1' }; for (const [i, x] of Object.entries(v)) document.getElementById(i).value = x; document.getElementById('ritmoGuardar').click(); })()`);
+    eq('opciones: sin nada guardado muestra el ritmo de siempre' + (desde2118 ? ' (y 60 s de espera ante un 429 sin cabecera, 2.11.8)' : ''),
+      await b.ext.eval(valores), '1.5 · 0 · 30 · 6' + (desde2118 ? ' · 60' : ''));
+    await b.ext.eval(`(() => { const v = { ritmoPausa: '25', ritmoCada: '10', ritmoSeg: '45', ritmoConc: '1', ritmoEspera: '900' }; for (const [i, x] of Object.entries(v)) if (document.getElementById(i)) document.getElementById(i).value = x; document.getElementById('ritmoGuardar').click(); })()`);
     await b.ext.waitFor(`/Guardado/.test(document.querySelector('#ritmoMsg').textContent)`, 'el guardado del ritmo');
     const r = (await b.storage('ritmo')) || {};
-    eq('  lo que se pasa de los límites se guarda en el límite (pausa 0–10, concurrencia 2–8), y los campos lo muestran',
-      `${r.pausa} · ${r.descansoCada} · ${r.descansoSeg} · ${r.concurrencia} · campos: ${await b.ext.eval(`document.getElementById('ritmoPausa').value + ' y ' + document.getElementById('ritmoConc').value`)}`, '10 · 10 · 45 · 2 · campos: 10 y 2');
+    eq('  lo que se pasa de los límites se guarda en el límite (pausa 0–10, concurrencia 2–8' + (desde2118 ? ', espera 0–600' : '') + '), y los campos lo muestran',
+      `${r.pausa} · ${r.descansoCada} · ${r.descansoSeg} · ${r.concurrencia}${desde2118 ? ` · ${r.espera429}` : ''} · campos: ${await b.ext.eval(valores)}`,
+      desde2118 ? '10 · 10 · 45 · 2 · 600 · campos: 10 · 10 · 45 · 2 · 600' : '10 · 10 · 45 · 2 · campos: 10 · 10 · 45 · 2');
+    if (desde2118) {
+      // 0 se guarda como 0 (se reintenta enseguida; el piso de 250 ms de esperaReintento hace el resto) y el texto lo dice
+      await b.ext.eval(`document.querySelector('#ritmoMsg').textContent = ''; document.getElementById('ritmoEspera').value = '0'; document.getElementById('ritmoGuardar').click()`);
+      await b.ext.waitFor(`/Guardado/.test(document.querySelector('#ritmoMsg').textContent)`, 'el guardado del ritmo con 0');
+      const r0 = (await b.storage('ritmo')) || {};
+      eq('  (2.11.8) con 0 de espera se guarda 0, junto con los otros cuatro, y el mensaje dice que reintenta enseguida',
+        `${r0.espera429} · pausa ${r0.pausa} · ${/reintento enseguida/.test(await b.ext.eval(`document.querySelector('#ritmoMsg').textContent`)) ? 'dice "reintento enseguida"' : 'no lo dice'}`,
+        '0 · pausa 10 · dice "reintento enseguida"');
+      // "Volver al de siempre" lo saca y el campo vuelve a 60
+      await b.ext.eval(`document.getElementById('ritmoDefecto').click()`);
+      await b.ext.waitFor(`/de siempre/.test(document.querySelector('#ritmoMsg').textContent)`, 'volver al ritmo de siempre');
+      eq('  (2.11.8) "Volver al de siempre" no deja nada guardado y los cinco campos vuelven a su valor',
+        `${JSON.stringify(await b.storage('ritmo'))} · campos: ${await b.ext.eval(valores)}`, 'undefined · campos: 1.5 · 0 · 30 · 6 · 60');
+    }
     await b.ext.eval(`chrome.storage.local.remove('ritmo')`);
   },
 

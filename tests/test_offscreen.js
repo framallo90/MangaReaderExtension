@@ -178,7 +178,9 @@ function jpegHeader({ sof = 0xC0, w = 800, h = 1200, comps = 3, precision = 8 } 
         return d ? { ok: true, status: 200, headers: { get: () => null }, arrayBuffer: async () => d.slice().buffer } : { ok: false, status: 404, headers: { get: () => null } }; };
       let fin;
       try {
-        const r = await off.loadAll(['https://s.com/p/1.svg', 'https://s.com/p/2.svg', 'https://s.com/p/3.svg'], 'j', true);
+        // (2.11.8: las opciones de loadAll van en un objeto; hasta la 2.11.7, sueltas)
+        const urls = ['https://s.com/p/1.svg', 'https://s.com/p/2.svg', 'https://s.com/p/3.svg'];
+        const r = await (off.loadAll.length >= 3 ? off.loadAll(urls, 'j', true) : off.loadAll(urls, { jobId: 'j', wantPdf: true }));
         fin = `${Array.from(r.pages).map(p => (p ? `${p.ext}${Buffer.from(p.data).equals(jpg) ? ' (el escaneo)' : ''}${p.pdf ? ' + PDF' : ''}` : 'falta')).join(' | ')} · faltó: ${r.failed.join(',')}`;
       } catch (x) { fin = 'error: ' + x.message; }
       Object.assign(globalThis, real);
