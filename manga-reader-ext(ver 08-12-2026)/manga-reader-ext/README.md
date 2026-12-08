@@ -1,4 +1,4 @@
-# 📖 Manga Reader v2.11.5 — Guardar capítulos, de a uno o varios seguidos
+# 📖 Manga Reader v2.11.6 — Guardar capítulos, de a uno o varios seguidos
 
 Guarda capítulos de manga como PDF, CBZ y/o imágenes sueltas, sin las páginas de publicidad, con nombre y carpetas automáticos.
 
@@ -20,6 +20,15 @@ Guarda capítulos de manga como PDF, CBZ y/o imágenes sueltas, sin las páginas
 - `Esc` cierra.
 - El diálogo y la burbuja no dependen del estilo del sitio: aunque la página esconda los botones o desarme todo lo que no es suyo, se ven y andan igual. Si el sitio los saca de la página, vuelven a aparecer como estaban.
 - **Páginas dibujadas de fondo (2.11.3):** hay lectores que no usan imágenes y pintan cada página de fondo (como Issuu). Si no hay imágenes que puedan ser las páginas y las de fondo parecen un lector (una serie `01.png`, `02.png`… en un mismo bloque), se toman esas, en orden, y el diálogo dice "páginas dibujadas de fondo": revisalas, porque es una deducción. Si son otra cosa, un adaptador con "Las páginas están dibujadas de fondo" dice dónde están. Las tapas de otras obras que rodean a un lector no se ofrecen como si fueran el capítulo: el diálogo dice "Lo que hay son tapas que llevan a otras páginas del sitio".
+
+### Lectores de una página por vez (2.11.6)
+
+Hay lectores que muestran una sola página y dicen cuántas tiene ("1 / 18", "Página 3 de 18"). El diálogo junta las demás: de la lista que trae la página, recorriendo el lector con **Siguiente** (después lo deja en la primera página y la ventana donde estaba) o armando la secuencia de las direcciones (`001.jpg`, `?p=7`), que prueba antes de usar. Arriba dice de dónde salieron.
+
+- Si faltan, lo dice: **"el lector dice 18 y encontré 12"**. Guardado así, el archivo lleva **" (incompleto)"** en el nombre. En un lote no se guarda y queda para reintentar; si el reintento encuentra las mismas, se guarda como incompleto.
+- **Cargar a mano**: la carpeta (o la dirección de una página), el total, desde y hasta. Arma la lista para revisar en las miniaturas; no baja nada hasta **Guardar**. "001" en Desde dice que van con ceros adelante.
+- Una imagen suelta (`…/01.jpg`) da el listado de su carpeta.
+- Si el lector no dice su total ni tiene **Siguiente**, todo queda como antes.
 
 ### El orden de las páginas
 

@@ -4,7 +4,7 @@ Dos herramientas para guardar capítulos de manga y cómics como **PDF**, **CBZ*
 
 | | Qué es | Versión | Dónde está |
 |---|---|---|---|
-| 🧩 **La extensión** | Se usa desde Chrome, sobre la página que tenés abierta | 2.11.5 | `manga-reader-ext(ver 05-12-2026)/manga-reader-ext` |
+| 🧩 **La extensión** | Se usa desde Chrome, sobre la página que tenés abierta | 2.11.6 | `manga-reader-ext(ver 08-12-2026)/manga-reader-ext` |
 | 🖥 **El programa** | Aplicación de escritorio: pegás una dirección y explorás lo que hay | 0.12.0 | `programa/` |
 
 Funcionan por separado y comparten el mismo código para detectar páginas, armar nombres y generar los archivos. Son de uso personal, están en español y todo corre en tu máquina, sin servidor.
@@ -28,6 +28,8 @@ JavaScript plano (Manifest V3), sin dependencias ni compilación.
 | 🔀 **Orden de las páginas** | Las miniaturas se arrastran o se mueven con ▲▼, se invierten o se ordenan por número: ese orden es el del PDF y el del CBZ |
 | 🧭 **Adaptadores por sitio** | Donde el filtro no acierta, le decís con selectores CSS dónde están las páginas, y lo probás antes de guardarlo |
 | 🪟 **Lectores en un iframe** | Encuentra las páginas aunque estén en un marco aparte, incluso de otro sitio |
+| 📖 **Lectores de una página por vez** | Si el lector dice cuántas páginas tiene ("1 / 18") y muestra una sola, junta las que faltan: de la lista que trae la página, recorriendo el lector con "Siguiente" (y lo deja en la primera página) o armando la secuencia (`001.jpg`, `?p=`) que verifica antes de usar. Una imagen suelta (`…/01.jpg`) da el listado de su carpeta. Si faltan, lo dice: "el lector dice 18 y encontré 12"; también se cargan a mano (carpeta, total, desde y hasta) |
+| 🛡 **Lo que llega mal** | Una imagen que el sitio frena (429, 503) se vuelve a pedir hasta 3 veces con lo que pida (hasta 2 minutos); una cortada se vuelve a pedir y, si el sitio la sirve así, va anotada; una página de error no entra. Lo que se arma se vuelve a leer antes de darlo por bueno, y lo incompleto lleva " (incompleto)" en el nombre |
 | 🎨 **Páginas dibujadas de fondo** | Lectores que no usan `<img>` y pintan cada página como fondo (CSS, `image-set()`, SVG): toma las de una misma serie, en orden, y lo dice ("páginas dibujadas de fondo"). Las tapas de otras cosas alrededor no se ofrecen como si fueran el capítulo |
 | ⏯ **Cola del lote** | Queda guardada: si se corta o algo falla, se reanuda o se reintenta. El ícono muestra el avance y al terminar llega una notificación, con botones para reintentar lo que falló (por el mismo camino que el botón del diálogo) y abrir la carpeta |
 | 🐢 **Ritmo** | Pausa entre capítulos, descansos y espera automática cuando el sitio responde "esperá" (429 o 503), con la página de un capítulo o con sus imágenes (también las que carga la página: el capítulo no se guarda a medias): lo que el sitio pida (con tope de un minuto), o un minuto si no dice cuánto. Es la misma regla que usa el programa |
@@ -200,6 +202,7 @@ Aplicación de escritorio para Windows, hecha con Electron y JavaScript plano. H
 | 📑 **Listados largos** | Baja hasta el final para ver lo que la página carga de a poco. "Traer más páginas" suma las 10 siguientes y "Traer todas" sigue hasta el final |
 | 📚 **Volúmenes y sagas** | Si la página separa los capítulos en volúmenes o sagas, aparecen agrupados y se tilda el grupo entero |
 | 🧹 **Revisar páginas** | En un capítulo, muestra todas sus imágenes con lo que tomó por publicidad apagado y el motivo. Un toque pone o saca cada una |
+| 📖 **Lectores de una página por vez** | Igual que la extensión: si el lector dice "1 / 18" y muestra una sola, junta las demás (la lista de la página, recorrerlo, la secuencia verificada, el listado de una carpeta). "Revisar páginas" dice el hueco ("el lector dice 18 y encontré 12") y tiene "Cargar a mano": carpeta, total, desde y hasta |
 | ✔ **Lo que ya tenés** | Marca en la lista los capítulos que ya están en la carpeta, dice cuáles faltan y los tilda. Los reconoce aunque estén con otro nombre. Lo que quedó con páginas de menos cuenta como que falta |
 | 🩺 **Revisar carpeta** | Lee por dentro los archivos de una serie (también los de tu colección) y lista los rotos, los cortos y los incompletos. "Bajar lo que falta" pide solo las páginas que les faltan y reemplaza el archivo, con el mismo nombre y en el mismo lugar, cuando el nuevo sale entero |
 | 🛟 **No perder trabajo** | Cuenta las páginas de cada capítulo antes de escribirlo y relee el archivo escrito. Lo que sale con páginas de menos lleva "(incompleto)" en el nombre y no pasa por bajado. Lo que ya llegó queda guardado: un corte de red, un reintento o una pausa no lo vuelven a pedir. Con poco espacio en el disco, la cola se pausa sola |
@@ -268,6 +271,36 @@ Lo que todavía le falta y cómo está armado: [programa/README.md](programa/REA
 # Actualizaciones
 
 Lo más nuevo arriba. El historial completo de la extensión está en la sección 15 de [DOCUMENTACION.md](DOCUMENTACION.md).
+
+### 08-12-2026 · Programa 0.12.0, fase 2, y extensión 2.11.6: encontrar las páginas
+
+La detección nueva está en la extensión y el programa la usa igual. El detalle está en las secciones 4.22 y 16.19 de [DOCUMENTACION.md](DOCUMENTACION.md).
+
+- **Lectores que muestran una página por vez.** Si el lector dice cuántas tiene ("1 / 18"), se juntan las demás:
+  - de la lista que trae la página;
+  - recorriendo el lector con "Siguiente", y después vuelve a la primera página;
+  - armando la secuencia (`001.jpg`, `?p=7`), que se prueba antes de usarla.
+
+  Si el lector no dice su total ni tiene "Siguiente", todo queda como antes.
+- **Una imagen suelta** (`…/01.jpg`) da el listado de su carpeta.
+- **Si faltan páginas, se dice:** "el lector dice 18 y encontré 12". De a uno se guarda con " (incompleto)"; en un lote queda para reintentar, salvo que el intento anterior haya encontrado lo mismo.
+- **Cargar a mano:** carpeta, total, desde y hasta, en el diálogo de guardar y en "Revisar páginas". No baja nada hasta confirmar.
+- **Lo que llega mal:**
+  - una imagen que el sitio frena (429 o 503) ya no corta el capítulo: se vuelve a pedir hasta 3 veces, con lo que pida el sitio (hasta 2 minutos), y si no sale se dice cuál fue;
+  - una imagen cortada se vuelve a pedir y, si el sitio la sirve así, va anotada "cortada en el sitio";
+  - una página de error no entra como página;
+  - la extensión vuelve a leer lo que arma antes de darlo por bueno.
+- **"Borrar el crudo"** pregunta si borrar también el de los capítulos incompletos.
+- **Probado sobre lo commiteado** (`fe4dc38`):
+  - las 432 comprobaciones del programa (eran 413) y las 647 de Node de la extensión (eran 602);
+  - en el navegador, las 318 de las ocho tandas, con un área nueva de 16;
+  - las pruebas nuevas, corridas también con el código de antes, fallan: 59 en Node, las 16 del navegador, 3 de la integridad del programa, y la sección nueva del programa se corta después de 10;
+  - contra one-piece-fans2.com, igual que antes (15 páginas, 1201 capítulos);
+  - el instalador, armado desde el commit, instalado en otra carpeta y probado ahí (encontrar las páginas, no perder trabajo, cortar, la galería y la suspensión). El paquete es igual byte a byte al commit; al final se desinstaló y Windows quedó sin nada del programa.
+- **Sigue abierto:**
+  - un lector con un link por página, o que pasa de página con un gesto, no se recorre;
+  - el total se lee solo del contador del lector (no de la página de la serie);
+  - no se probó un lector de una página por vez de un sitio real: los casos son los del sitio de prueba.
 
 ### 07-12-2026 · Programa 0.12.0, fase 1: la segunda revisión
 
@@ -660,7 +693,7 @@ node tests/e2e_211.js       # solo lo que sumó la 2.11 (SOLO=cola,ritmo… para
 node tests/lote_largo.js    # un lote de decenas de capítulos seguidos
 ```
 
-- El programa tiene las suyas: `cd programa` y `npm run prueba` (413 comprobaciones, unos 15 minutos: no entra en los 10 minutos de un comando, va de fondo). `npm run avisos` aprieta de verdad los botones del aviso de fin de cola (muestra avisos en la pantalla). `node programa/tests/proxy.js --sitio <dirección> --codigo 503` es el proxy que provoca un 429 o un 503 de verdad delante de un sitio real; el programa lo usa con `MR_PROXY=<dirección del proxy> npm start` (detalle en la sección 11 de [DOCUMENTACION.md](DOCUMENTACION.md)).
+- El programa tiene las suyas: `cd programa` y `npm run prueba` (432 comprobaciones, unos 17 minutos: no entra en los 10 minutos de un comando, va de fondo). `npm run avisos` aprieta de verdad los botones del aviso de fin de cola (muestra avisos en la pantalla). `node programa/tests/proxy.js --sitio <dirección> --codigo 503` es el proxy que provoca un 429 o un 503 de verdad delante de un sitio real; el programa lo usa con `MR_PROXY=<dirección del proxy> npm start` (detalle en la sección 11 de [DOCUMENTACION.md](DOCUMENTACION.md)).
 - `bash tests/correr.sh` son 602 comprobaciones en Node (y revisa la sintaxis de todas las herramientas de prueba); en el navegador, `SOLO=shadow node tests/e2e.js` (174) y `node tests/e2e_211.js` por tandas (`SOLO=iframes,cola,insignia`, `SOLO=ritmo,espera`, `SOLO=orden,adaptadores,carpeta,pegar,teclado,menores`, `SOLO=fondos`, `SOLO=imagenes` y `SOLO=desplegable`): cada comando tiene que entrar en 10 minutos, y van de a una (dos a la vez hacen fallar las de tiempo).
 - Las pruebas en navegador necesitan el Chromium de Playwright (`%LOCALAPPDATA%\ms-playwright\chromium-*`) o el de la variable `CHROMIUM`. El Chrome común ya no acepta cargar extensiones por línea de comandos.
 - `node tests/probar_sitio.js "<dirección>"` informa qué detecta la extensión en una página, sin dejar archivos: también si el lector está en un iframe y en qué marco se abre el diálogo. Con un rango (`1100 1119`) baja esos capítulos, y con `guardar` el capítulo abierto, a una carpeta temporal que se borra. `PAUSA=0 CONCURRENCIA=8` ponen el ritmo del lote y `ADAPTADOR='{"sitio":"…","contenedor":"…"}'` un adaptador.
