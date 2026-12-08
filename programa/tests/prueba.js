@@ -30,9 +30,9 @@ module.exports = async function probar(api) {
   const temporales = [tmp];                           // carpetas a borrar al terminar
   const lista = (r, tipo) => r.listas.find(l => l.tipo === tipo);
   const ls = (rel) => { try { return fs.readdirSync(path.join(tmp, rel)).sort().join(' | '); } catch { return '(no existe)'; } };
-  // (fase 2: la dirección del sitio de prueba, que cambia de puerto en cada corrida, se escribe "S": el motivo de un
+  // (fase 2: la dirección del sitio de prueba o del proxy, que cambia de puerto en cada corrida, se escribe "S": el motivo de un
   // capítulo que agotó los reintentos de una imagen dice cuál fue)
-  const estados = (cola) => cola.map(t => `${t.nombre || t.texto}: ${t.estado}${t.detalle ? ' (' + t.detalle + ')' : ''}`).join(' ; ').split(S).join('S');
+  const estados = (cola) => cola.map(t => `${t.nombre || t.texto}: ${t.estado}${t.detalle ? ' (' + t.detalle + ')' : ''}`).join(' ; ').replace(/http:\/\/127\.0\.0\.1:\d+/g, 'S');
   console.log(`== Programa · núcleo de ${api.nucleo.version}`);
 
   try {
@@ -793,7 +793,7 @@ module.exports = async function probar(api) {
       api.encolar([{ url: `${S}/leer/ocupado-3/`, texto: 'Capítulo 3', numero: 3 }], { ...enProxy, serie: 'Corte' });
       const corte = estados(await api.colaVacia()), inyectados = proxy.pedidos.slice(antes6).filter(p => p.inyectado);
       eq('corte desde el 6.º pedido (503): el capítulo queda incompleto, con el motivo, y no queda ningún archivo a medias',
-        `${corte} · ${ls('Corte')}`, 'Corte/Corte 0003: incompleto (no guardé nada, para no dejarlo a medias · el sitio pidió esperar (HTTP 503) con S/img/ocupado/3/3.jpg) · (no existe)');
+        `${corte.replace(/ocupado\/3\/\d\.jpg/, 'ocupado/3/N.jpg')} · ${ls('Corte')}`, 'Corte/Corte 0003: incompleto (no guardé nada, para no dejarlo a medias · el sitio pidió esperar (HTTP 503) con S/img/ocupado/3/N.jpg) · (no existe)');
       eq('  el proxy contestó 503 desde el 6.º pedido del capítulo, y los 5 primeros pasaron', `${proxy.pedidos.slice(antes6).filter(p => !p.inyectado).length >= 5} · ${inyectados.length > 0} · ${inyectados.every(p => p.codigo === 503)}`, 'true · true · true');
       api.olvidarEsperas();
       api.limpiar();
@@ -1391,6 +1391,7 @@ module.exports = async function probar(api) {
       const seq = (n) => Array.from({ length: n }, (_, i) => i + 1).join(' ');
       const sinSitio = (t) => String(t).split(S).join('S');
       const urlAntes = await en(`document.querySelector('#url').value`), serieAntes = await en(`document.querySelector('#serie').value`);
+      const recientesAntes = api.config().recientes.slice();     // (lo analizado a mano acá no queda entre los recientes)
       const series = new Set();
       const bajar1 = async (item, serie, formatos, mas) => { series.add(serie); api.encolar([item], opc(serie, formatos, mas)); const r = estados(await api.colaVacia()); api.limpiar(); return sinSitio(r); };
 
@@ -1474,6 +1475,7 @@ module.exports = async function probar(api) {
       for (const s of series) { api.quitarDelRegistro(s.toLowerCase()); fs.rmSync(path.join(tmp, s), { recursive: true, force: true }); }
       // (la interfaz queda como estaba: la página analizada y la serie de antes; la sección de la galería, que sigue, parte de ahí)
       await en(`(() => { const s = document.querySelector('#serie'); s.value = ${JSON.stringify(serieAntes)}; s.dispatchEvent(new Event('input')); })()`);
+      api.guardarConfig({ recientes: recientesAntes });
       if (urlAntes) {
         await en(`document.querySelector('#url').value = ${JSON.stringify(urlAntes)}; document.querySelector('#analizar').click()`);
         await hasta(`!/Analizando/.test(document.querySelector('#estado').textContent)`, 'la página de antes, analizada de nuevo', 60000);
