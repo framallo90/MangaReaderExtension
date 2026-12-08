@@ -419,9 +419,13 @@ const AREAS = {
       if (parado === '(no paró)' && /pidió esperar, sigo en/.test(t)) parado = t.replace(/\d+ s/, 'N s');
       if (/^(✅ )?(Listo|Cancelado|Parado)/.test(t)) fin5 = t;
     }
-    eq('las imágenes de un capítulo responden 503: el lote para igual que cuando lo responde la página, y la falla dice que el sitio pidió esperar',
-      `${parado} · ${fin5.split('\n').filter(l => /^Listo|Capítulo 2/.test(l)).join(' / ')}`,
-      '(2/3) Capítulo 2: el sitio pidió esperar, sigo en N s… · Listo: 2 capítulos guardados · 1 con problemas / Capítulo 2: el sitio pidió esperar (HTTP 503)');
+    // (2.11.6: el motivo dice qué imagen agotó sus reintentos; cuál de las que se piden a la vez llega primero depende del momento)
+    const [w1, w2, w3] = String(await b.ext.eval(`chrome.runtime.getManifest().version`)).split('.').map(Number);
+    const conImagen = (w1 > 2 || (w1 === 2 && (w2 > 11 || (w2 === 11 && w3 >= 6)))) ? ' con <una de sus imágenes>' : '';
+    const sinImagen = (t) => String(t).replace(/ con http:\/\/[^\s)]+\/fx\/img\/imagenes\/2\/\d+\.jpg/g, ' con <una de sus imágenes>');
+    eq('las imágenes de un capítulo responden 503: el lote para igual que cuando lo responde la página, y la falla dice que el sitio pidió esperar' + (conImagen ? ' (y con qué imagen, 2.11.6)' : ''),
+      sinImagen(`${parado} · ${fin5.split('\n').filter(l => /^Listo|Capítulo 2/.test(l)).join(' / ')}`),
+      `(2/3) Capítulo 2: el sitio pidió esperar, sigo en N s… · Listo: 2 capítulos guardados · 1 con problemas / Capítulo 2: el sitio pidió esperar (HTTP 503)${conImagen}`);
     const quedo = () => fs.readdirSync(path.join(b.dl, 'MangaReader', 'Serie Imagenes')).sort().join(' | ');
     // Cuántos pedidos le llegan al sitio sale de las constantes del armador que está cargado (no se
     // escribe a mano: tocar la concurrencia no tiene que romper esta prueba). Por cada intento del
@@ -433,8 +437,8 @@ const AREAS = {
     const porPagina = 1 + constante('FETCH_RETRIES') + constante('WAIT_RETRIES');
     const porIntento = Math.min(constante('FETCH_CONCURRENCY'), 6) * porPagina;
     eq(`  no queda nada guardado a medias, la cola lo tiene como falla y el armador dejó de pedir apenas lo supo (${Math.min(constante('FETCH_CONCURRENCY'), 6)} páginas por intento, ${porPagina} pedidos cada una, 2 intentos)`,
-      `${quedo()} · cola: ${colaComo(await b.storage('cola'))} · ${negadas} pedidos negados`,
-      `Serie Imagenes 0001.pdf | Serie Imagenes 0003.pdf · cola: 1 listo, 2 fallo (el sitio pidió esperar (HTTP 503)), 3 listo · ${2 * porIntento} pedidos negados`);
+      sinImagen(`${quedo()} · cola: ${colaComo(await b.storage('cola'))} · ${negadas} pedidos negados`),
+      `Serie Imagenes 0001.pdf | Serie Imagenes 0003.pdf · cola: 1 listo, 2 fallo (el sitio pidió esperar (HTTP 503)${conImagen}), 3 listo · ${2 * porIntento} pedidos negados`);
     estado.imagen = null;                                   // el sitio vuelve a andar
     await p5.eval(`document.querySelector('#mr-cola-reintentar').click()`);
     await p5.waitFor(`/Cancelar/.test(document.querySelector('#mr-chapter-go').textContent)`, 'que arranque el reintento', 10000).catch(() => {});
@@ -1152,9 +1156,11 @@ const AREAS = {
     const df = rf.find(m => m?.dialogo) || {};
     await pf.close();
     estado.imagen = null;
-    eq('  un lector de fondo de dos páginas al que le falló una (503): no dice "una por vez", y avisa que una no cargó y por qué',
+    // (2.11.6: la que recibió el 503 va en la lista, marcada, para pedirla de nuevo al guardar)
+    eq('  un lector de fondo de dos páginas al que le falló una (503): no dice "una por vez", y avisa que una no cargó y por qué' + (desde2116 ? ' (y que la pide de nuevo al guardar, 2.11.6)' : ''),
       `${(df.cuenta || 'sin diálogo').split(' · ').slice(0, 2).join(' · ')} · una por vez: ${/una página por vez/.test(df.cuenta || '')} · ${(df.aviso || '').split(' · ')[0]}`,
-      '1 de 1 páginas · páginas dibujadas de fondo · una por vez: false · ⚠️ 1 página no cargó: el sitio pidió esperar (HTTP 503)');
+      desde2116 ? '2 de 2 páginas · páginas dibujadas de fondo · una por vez: false · ⚠️ 1 página no cargó porque el sitio pidió esperar: la pido de nuevo al guardar'
+        : '1 de 1 páginas · páginas dibujadas de fondo · una por vez: false · ⚠️ 1 página no cargó: el sitio pidió esperar (HTTP 503)');
 
     await b.ext.eval(`chrome.storage.local.remove(['cola', 'esperaSitio', 'ritmo', 'avisoBotones']); chrome.notifications.clear('mr-lote')`);
   },

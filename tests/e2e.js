@@ -783,12 +783,17 @@ function serve(req, res) {
       await lote.rango(bh, 3, 4);
       eq('  escribiendo la dirección con {n}, el rango marca', await lote.filas(bh), '3* | 4*');
       await bh.close();
+      // (08-12-2026) Que se termine de cerrar antes de seguir: la sección que sigue cuenta las pestañas al empezar, y con
+      // la de acá cerrándose todavía contaba una de más (pasó dos veces seguidas con la 2.11.6)
+      for (let i = 0; i < 50 && (await b.tabCount()) > tabsH; i++) await sleep(100);
     }
 
     // ═══ 13. Pegar los links de los capítulos (2.9) ═══
     if (vA > 2 || (vA === 2 && vB >= 9)) {
       console.log('\n── Pegar los links de los capítulos');
       const tabsL = await b.tabCount();
+      const pestanas = () => b.ext.eval(`chrome.tabs.query({}).then(t => t.map(x => String(x.url || x.pendingUrl || '(sin dirección: ' + x.status + ')').replace(/^https?:\\/\\/[^/]+/, '')).join(' | '))`);   // (para decir cuáles, si la cuenta no da)
+      const pestanasAntes = await pestanas();
       const pl = await cdp.open(SITE + BLOG_HTML);            // una página donde la extensión no puede armar la lista
       await pl.waitFor(`document.readyState === 'complete'`, 'el capítulo');
       await b.command(SITE + BLOG_HTML, 'batch');
@@ -818,7 +823,8 @@ function serve(req, res) {
       eq('  con la serie escrita y el número de cada link', (b.ls('Serie Pegada').match(/Serie Pegada \d+\.pdf/g) || []).join(' | '), 'Serie Pegada 0001.pdf | Serie Pegada 0002.pdf | Serie Pegada 0003.pdf | Serie Pegada 0004.pdf');
       eq('  cada uno con sus 6 páginas', pdfPages(file('Serie Pegada/Serie Pegada 0002.pdf')) + ' · ' + pdfPages(file('Serie Pegada/Serie Pegada 0004.pdf')), '6 × 420x640 · 6 × 420x640');
       eq('  y quedan anotados como guardados, con su dirección', (await b.storage('savedChapters'))['Serie Pegada/Serie Pegada 0002']?.url, cap('01', '02'));
-      eq('  no quedan pestañas abiertas', await b.tabCount(), tabsL + 1);
+      const cuantasL = await b.tabCount();
+      eq('  no quedan pestañas abiertas', cuantasL === tabsL + 1 ? cuantasL : `${cuantasL} (antes: ${pestanasAntes} · ahora: ${await pestanas()})`, tabsL + 1);
 
       // Volver a pegar los mismos. Hasta la 2.10 entraban a la lista como guardados y el lote los
       // salteaba; desde la 2.11 los links ya guardados no entran, y lo dice.

@@ -786,7 +786,8 @@
     // No quedó ninguna <img> que pueda ser una página: ¿están dibujadas de fondo? (el programa
     // usa esta función suelta: si no tiene elegirFondo, sigue como siempre)
     const deFondo = typeof elegirFondo === 'function' ? await elegirFondo({ pages, mainDir, adaptado, locked }) : null;
-    if (deFondo) return conTotal(deFondo);
+    // (un lector de fondo ya trae su `total`: cuántas páginas dibuja, cargaran o no; ese manda)
+    if (deFondo) return { ...deFondo, total: deFondo.total ?? t.n, totalCambio: t.cambio };
     // Una grilla de tapas no es el capítulo: se muestran destildadas y el diálogo dice que no encontró páginas
     return conTotal(tapas ? { pages, failed, faltantes, locked: true, tapas: true } : { pages, failed, faltantes, locked });
   }
