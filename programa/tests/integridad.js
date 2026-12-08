@@ -182,6 +182,25 @@ async function probarIntegridad(eq) {
     eq('  una página que no se puede leer no es una página dañada: no se sabe, y queda marcado para no recordarlo',
       `${ver(integridad.veredicto(noSeLee, 6))} · ${!!noSeLee.noLeido}`, 'desconocido (no se pudo leer la imagen pagina_006.jpg) · true');
     fs.rmdirSync(path.join(dir, 'pagina_006.jpg'));
+    // (fase 2, la recomendación 3) Una imagen cortada: se mira su final. Rompe la carpeta, salvo que el registro la
+    // tenga como "cortada en el sitio" (se aceptó así al bajarla)
+    fs.writeFileSync(path.join(dir, 'pagina_003.jpg'), JPG.subarray(0, JPG.length - 500));
+    const conCortada = await integridad.leer(dir);
+    eq('una imagen cortada en una carpeta (un JPEG sin su final): la carpeta está rota; si el registro la tiene como "cortada en el sitio", está bien (fase 2)',
+      `${ver(integridad.veredicto(conCortada, 5))} · con la 3 aceptada: ${ver(integridad.veredicto(conCortada, 5, [3]))} · cortadas: ${JSON.stringify(conCortada.cortadas)}`,
+      'roto (la página 3 está cortada) · con la 3 aceptada: bien · cortadas: [3]');
+    const png = (sinFin) => { const b = Buffer.concat([Buffer.from([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]), Buffer.alloc(40, 7), Buffer.from('0000000049454E44AE426082', 'hex')]); return sinFin ? b.subarray(0, b.length - 12) : b; };
+    eq('  un PNG sin IEND también; uno entero, y un JPEG con relleno después de su final, no',
+      typeof integridad.imagenCortada !== 'function' ? '(no está)'
+        : [integridad.imagenCortada(png(true)), integridad.imagenCortada(png(false)), integridad.imagenCortada(Buffer.concat([JPG, Buffer.alloc(8)]))].join(' · '), 'true · false · false');
+    fs.writeFileSync(path.join(dir, 'pagina_003.jpg'), JPG);
+    // (fase 2) Los topes al leer un ZIP: se miran en el índice, antes de descomprimir nada; pasado eso no se revisa
+    const zipGrande = zip([{ nombre: '001.jpg', datos: JPG, tamDeclarado: 300 * 1024 ** 2 }]);
+    const zipBomba = zip([{ nombre: '001.jpg', datos: Buffer.alloc(2 * 1024 ** 2), }], { comprimir: true });
+    const zipMuchas = zip(Array.from({ length: 22 }, (_, i) => ({ nombre: `${i}.jpg`, datos: JPG, tamDeclarado: 199 * 1024 ** 2 })));
+    eq('topes al leer un CBZ: una entrada de más de 200 MB, una que se inflaría más de 200 veces o más de 4 GB en total no se revisan (fase 2)',
+      [integridad.leerZip(zipGrande), integridad.leerZip(zipBomba), integridad.leerZip(zipMuchas)].map(l => l.desconocido || l.roto || 'se revisó').join(' | '),
+      'no lo reviso: la entrada 001.jpg ocuparía más de 200 MB | no lo reviso: la entrada 001.jpg se inflaría más de 200 veces | no lo reviso: lo descomprimido pasaría de 4 GB');
     const enorme = path.join(tmp, 'Serie 0009');
     fs.mkdirSync(enorme);
     for (const n of ['pagina_001.jpg', 'pagina_999999999.jpg']) fs.writeFileSync(path.join(enorme, n), JPG);

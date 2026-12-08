@@ -11,6 +11,7 @@ const { lanzar, lote, pdfPages, sleep, root, ultimaVersion, RAIZ } = require('./
 
 const zlib = require('zlib');
 const FIXTURES = path.join(__dirname, 'fixtures');
+const lectores = require('./fixtures/lectores');           // (2.11.6) los lectores de una página por vez, en /lec/
 const JPG = fs.readFileSync(path.join(FIXTURES, 'pagina.jpg'));       // 420×640
 
 // Una imagen PNG gris de ese tamaño. En la serie "orden" cada página tiene un tamaño distinto,
@@ -69,9 +70,12 @@ function cbzOrden(archivo) {
 //   estado.imagen   función (dirección, pedido) → { status, headers } para que una imagen falle
 //   estado.capitulo función (serie/n) → { status, headers } para que la página de un capítulo falle
 //   estado.horas    a qué hora llegó cada pedido, por dirección: con eso se mide cuánto se esperó
-async function sitio(pedidos = {}, estado = { rotos: new Set(), imagen: null, horas: {} }) {
+// (2.11.6) Y los lectores de una página por vez y las imágenes que fallan (tests/fixtures/lectores.js, los mismos
+// que monta el sitio de prueba del programa), en /lec/: estado.lectores.pedidos cuenta los pedidos de cada imagen.
+async function sitio(pedidos = {}, estado = { rotos: new Set(), imagen: null, horas: {}, lectores: lectores.nuevoEstado() }) {
   let otro = '';
   const atender = (req, res) => {
+    if (lectores.atender(req, res, estado.lectores)) return;
     const u = req.url.split('?')[0];
     pedidos[u] = (pedidos[u] || 0) + 1;
     (estado.horas[u] = estado.horas[u] || []).push(Date.now());
@@ -942,6 +946,12 @@ const AREAS = {
       return { cuenta, fin };
     };
     const frenado = async () => JSON.stringify((await b.storage('esperaSitio')) || {});
+    // (2.11.6) Desde la 2.11.6 una imagen que la página no pudo cargar por un 503 ya no corta el capítulo: el armador la
+    // vuelve a pedir. Para que un capítulo siga fallando como en estas pruebas, la imagen también le contesta 503 al
+    // armador mientras dura el intento (y el mensaje dice cuál fue).
+    const [x1, x2, x3] = String(await b.ext.eval(`chrome.runtime.getManifest().version`)).split('.').map(Number);
+    const desde2116 = x1 > 2 || (x1 === 2 && (x2 > 11 || (x2 === 11 && x3 >= 6)));
+    const sinS = (t) => String(t).split(S).join('S');
     await b.ext.eval(`chrome.storage.local.remove(['cola', 'esperaSitio', 'avisoBotones'])`);
     // Sin pausa entre capítulos; sin Retry-After, el sitio queda frenado 4 s en vez de un minuto. (Con
     // menos casi no se ve la cuenta regresiva: el freno corre desde la respuesta de la imagen, y el
@@ -964,11 +974,16 @@ const AREAS = {
     // 1) Una página del capítulo 2 (la 3) responde 503 cuando la carga la página, las dos primeras veces.
     //    Se anota a qué capítulos el service worker les pidió guardar (envolviendo tellTab, que es por
     //    donde lo pide): al 2 no se le tiene que pedir nunca, porque se mira antes.
-    let negadas = 0, alArmador = 0;
+    //    (2.11.6: el 2 sí se le pide guardar, porque la 3 ya no corta antes; el armador la pide y le contesta 503 mientras
+    //    dure el intento, hasta agotar sus reintentos, y el motivo dice cuál fue)
+    let alArmador = 0;
+    const cargas3 = [];                                 // cuándo la cargó la página (cada carga es un intento del capítulo)
     estado.imagen = (u, req) => {
       if (!u.startsWith('/fx/img/rota/2/')) return null;
-      if (!deLaPagina(req)) { alArmador++; return null; }
-      return u === '/fx/img/rota/2/3.jpg' && negadas < 2 ? (negadas++, { status: 503 }) : null;
+      const es3 = u === '/fx/img/rota/2/3.jpg';
+      if (!deLaPagina(req)) { alArmador++; return es3 && desde2116 && cargas3.length <= 2 ? { status: 503 } : null; }
+      if (es3) cargas3.push(Date.now());
+      return es3 && cargas3.length <= 2 ? { status: 503 } : null;
     };
     await enServicio(b, `(() => { globalThis.__guardar = []; globalThis.__tellTab = tellTab;
       tellTab = (id, m) => { if (m && m.action === 'autoSave') __guardar.push(m.numero); return __tellTab(id, m); }; return true; })()`);
@@ -976,15 +991,19 @@ const AREAS = {
     await pg.eval(`document.querySelector('#mr-chapter-all').click(); document.querySelector('#mr-chapter-go').click()`);
     const l1 = await seguir(pg);
     const aGuardar = await enServicio(b, `(() => { const g = (globalThis.__guardar || []).slice(); if (globalThis.__tellTab) tellTab = globalThis.__tellTab; return g; })()`).catch(e => ['error: ' + e.message]);
-    const h2 = horas('/fx/rota/leer/2'), h3 = horas('/fx/rota/leer/3'), i3 = horas('/fx/img/rota/2/3.jpg');
-    eq('una página del capítulo responde 503 cuando la carga la página: el lote no guarda ese capítulo, dice el motivo y sigue con los otros',
-      `${l1.cuenta} · ${l1.fin.split('\n').filter(l => /^Listo|Capítulo 2/.test(l)).join(' / ')}`,
-      '(2/3) Capítulo 2: el sitio pidió esperar, sigo en N s… · Listo: 2 capítulos guardados · 1 con problemas / Capítulo 2: el sitio pidió esperar (HTTP 503)');
-    eq('  no queda nada a medias: no hay archivo del capítulo 2, al marco del 2 nunca se le pidió que guarde (se miró antes: sí a los del 1 y el 3), el armador no pidió ninguna de sus páginas, y queda en la cola para Reintentar',
-      `${b.ls('Serie Rota')} · se pidió guardar: ${aGuardar.join(', ')} · pedidos del armador: ${alArmador} · cola: ${colaComo(await b.storage('cola'))}`,
-      'Serie Rota 0001.pdf Serie Rota 0003.pdf · se pidió guardar: 1, 3 · pedidos del armador: 0 · cola: 1 listo, 2 fallo (el sitio pidió esperar (HTTP 503)), 3 listo');
+    const h2 = horas('/fx/rota/leer/2'), h3 = horas('/fx/rota/leer/3'), i3 = cargas3;
+    const con3 = desde2116 ? ' con S/fx/img/rota/2/3.jpg' : '';
+    eq('una página del capítulo responde 503 cuando la carga la página' + (desde2116 ? ' y al armador, hasta agotar sus reintentos' : '') + ': el lote no guarda ese capítulo, dice el motivo' + (desde2116 ? ' (con la imagen)' : '') + ' y sigue con los otros',
+      sinS(`${l1.cuenta} · ${l1.fin.split('\n').filter(l => /^Listo|Capítulo 2/.test(l)).join(' / ')}`),
+      `(2/3) Capítulo 2: el sitio pidió esperar, sigo en N s… · Listo: 2 capítulos guardados · 1 con problemas / Capítulo 2: el sitio pidió esperar (HTTP 503)${con3}`);
+    eq(desde2116
+      ? '  no queda nada a medias: no hay archivo del capítulo 2; se le pidió guardar en los dos intentos y el armador pidió sus páginas (la 3, hasta agotar sus reintentos), y queda en la cola para Reintentar (2.11.6)'
+      : '  no queda nada a medias: no hay archivo del capítulo 2, al marco del 2 nunca se le pidió que guarde (se miró antes: sí a los del 1 y el 3), el armador no pidió ninguna de sus páginas, y queda en la cola para Reintentar',
+      sinS(`${b.ls('Serie Rota')} · se pidió guardar: ${aGuardar.join(', ')} · pedidos del armador: ${desde2116 ? (alArmador > 0 ? 'sí' : 'ninguno') : alArmador} · cola: ${colaComo(await b.storage('cola'))}`),
+      desde2116 ? `Serie Rota 0001.pdf Serie Rota 0003.pdf · se pidió guardar: 1, 2, 2, 3 · pedidos del armador: sí · cola: 1 listo, 2 fallo (el sitio pidió esperar (HTTP 503)${con3}), 3 listo`
+        : 'Serie Rota 0001.pdf Serie Rota 0003.pdf · se pidió guardar: 1, 3 · pedidos del armador: 0 · cola: 1 listo, 2 fallo (el sitio pidió esperar (HTTP 503)), 3 listo');
     eq(`  el sitio quedó frenado (4 s sin Retry-After en esta prueba): el reintento del lote llegó a los ${seg(h2[1] - i3[0])} del 503 y el capítulo siguiente a los ${seg(h3[0] - i3[1])} del segundo`,
-      `${h2[1] - i3[0] >= 4000 ? 'esperó' : 'no esperó'} · ${h3[0] - i3[1] >= 4000 ? 'esperó' : 'no esperó'} · la página 3 se pidió ${i3.length} veces`, 'esperó · esperó · la página 3 se pidió 2 veces');
+      `${h2[1] - i3[0] >= 4000 ? 'esperó' : 'no esperó'} · ${h3[0] - i3[1] >= 4000 ? 'esperó' : 'no esperó'} · la página la cargó ${i3.length} veces`, 'esperó · esperó · la página la cargó 2 veces');
 
     // 2) Un tercer intento desde la cola: el capítulo falló dos veces (el intento y el reintento del
     //    lote). "Reintentar" lo vuelve a intentar, y espera lo que el sitio acaba de pedir (3 s)
@@ -1024,8 +1043,13 @@ const AREAS = {
     //    "Reintentar" retoma la cola en la pestaña de la serie con lo mismo que su botón de la ventana
     //    (seguirCola), y espera lo que pidió el sitio.
     await b.ext.eval(`chrome.storage.local.remove(['cola', 'esperaSitio', 'avisoBotones']); chrome.notifications.clear('mr-lote')`);
-    let negadasT = 0;
-    estado.imagen = (u, req) => (u === '/fx/img/toque/1/2.jpg' && deLaPagina(req) && negadasT < 2 ? (negadasT++, { status: 503 }) : null);
+    // (2.11.6: también al armador, mientras duran los dos intentos del lote: si no, ya no fallaría)
+    let cargasT = 0;
+    estado.imagen = (u, req) => {
+      if (u !== '/fx/img/toque/1/2.jpg') return null;
+      if (deLaPagina(req)) cargasT++;
+      return cargasT <= 2 && (deLaPagina(req) || desde2116) ? { status: 503 } : null;
+    };
     const pt = await abrirLote(b, S + '/fx/toque/?caps=2', 2);
     await pt.eval(`document.querySelector('#mr-chapter-all').click(); document.querySelector('#mr-chapter-go').click()`);
     const lt = await seguir(pt);
@@ -1077,9 +1101,15 @@ const AREAS = {
     await ps.waitFor(`/success|error/.test(document.querySelector('#mr-save-status').className)`, 'el guardado', 60000);
     const resultado = await ps.eval(`document.querySelector('#mr-save-status').textContent`);
     const anotado = Object.values((await b.storage('savedChapters')) || {}).some(v => /\/fx\/suelto\/leer\/1$/.test(v.url || ''));
-    eq('guardando de a uno: una página no cargó porque el sitio pidió esperar; el diálogo lo dice, se guarda lo que bajó con el motivo, no queda anotado como guardado, y el sitio no se frena (eso es de los lotes; tampoco con el 503 que recibió el armador)',
+    // (2.11.6) La página que no cargó porque el sitio pidió esperar va en la lista, marcada, y al guardar el armador la
+    // vuelve a pedir (a él le contesta bien): el capítulo sale entero y queda anotado. Hasta la 2.11.5 se guardaba sin ella.
+    eq(desde2116
+      ? 'guardando de a uno: una página no cargó porque el sitio pidió esperar; el diálogo dice que la pide de nuevo al guardar, el armador la pide, y el capítulo sale entero (el sitio no se frena: eso es de los lotes; tampoco con el 503 que recibió el armador) (2.11.6)'
+      : 'guardando de a uno: una página no cargó porque el sitio pidió esperar; el diálogo lo dice, se guarda lo que bajó con el motivo, no queda anotado como guardado, y el sitio no se frena (eso es de los lotes; tampoco con el 503 que recibió el armador)',
       `${aviso.split(' · ')[0]} · ${await pdfDe(pdf('Serie Suelto', 1), 5000)} · ${resultado.split('\n').filter(l => /no cargó|no lo marqué/.test(l)).join(' / ')} · anotado: ${anotado} · el armador pidió la 5 ${alArmador5} veces · frenado: ${await frenado()}`,
-      '⚠️ 1 página no cargó: el sitio pidió esperar (HTTP 503) · 5 × 420x640 · ⚠️ 1 página del capítulo no cargó (el sitio pidió esperar: HTTP 503) / ⚠️ Faltaron páginas: no lo marqué como guardado. Probá guardarlo de nuevo. · anotado: false · el armador pidió la 5 2 veces · frenado: {}');
+      desde2116
+        ? '⚠️ 1 página no cargó porque el sitio pidió esperar: la pido de nuevo al guardar · 6 × 420x640 ·  · anotado: true · el armador pidió la 5 2 veces · frenado: {}'
+        : '⚠️ 1 página no cargó: el sitio pidió esperar (HTTP 503) · 5 × 420x640 · ⚠️ 1 página del capítulo no cargó (el sitio pidió esperar: HTTP 503) / ⚠️ Faltaron páginas: no lo marqué como guardado. Probá guardarlo de nuevo. · anotado: false · el armador pidió la 5 2 veces · frenado: {}');
     await ps.close();
     estado.imagen = null;
 
@@ -1325,6 +1355,185 @@ const AREAS = {
     eq('popup: si en main hay una versión más nueva, aparece el punto con el aviso', await popup('99.0.0'), `Hay una versión nueva: 99.0.0 (tenés la ${mia}) · punto: true`);
     eq('  y si es la misma (o más vieja), no', `${await popup(mia)} | ${await popup('2.0.0')}`, 'sin aviso | sin aviso');
     await b.ext.eval(`chrome.storage.local.remove('versionVista')`);
+  },
+
+  // ═══ 2.11.6 · Encontrar las páginas: lectores de una página por vez, y lo que falla en las imágenes ═══
+  async paginas({ b, S, eq, estado }) {
+    console.log('\n── 2.11.6 · Lectores de una página por vez, la secuencia, la lista, el listado, la carga a mano y las imágenes que fallan');
+    const L = estado.lectores;
+    const CONTADOR = `document.querySelector('#mr-save-count').textContent`;
+    const LISTO = `!!document.querySelector('#mr-save-count') && !/Recorriendo|Buscando/.test(document.querySelector('#mr-save-count').textContent) && document.querySelectorAll('#mr-save .mr-thumb').length > 0`;
+    // Las páginas de un CBZ por la marca que lleva cada imagen adentro ("MR-<caso>-<k>"): "1 2 3 …", con "?" si una no la tiene
+    const marcas = (archivo) => {
+      if (!fs.existsSync(archivo)) return '(no se guardó)';
+      const z = fs.readFileSync(archivo), fin = z.length - 22, out = [];
+      let p = z.readUInt32LE(fin + 16);
+      for (let i = 0; i < z.readUInt16LE(fin + 10); i++) {
+        const n = z.readUInt16LE(p + 28), nombre = z.subarray(p + 46, p + 46 + n).toString(), local = z.readUInt32LE(p + 42), tam = z.readUInt32LE(p + 20);
+        if (!/\.xml$/.test(nombre)) { const d = z.subarray(local + 30 + z.readUInt16LE(local + 26) + z.readUInt16LE(local + 28)).subarray(0, tam).toString('latin1'); out.push((d.match(/MR-\w+-(\d+)/) || [, '?'])[1]); }
+        p += 46 + n + z.readUInt16LE(p + 30) + z.readUInt16LE(p + 32);
+      }
+      return out.join(' ');
+    };
+    const del = (dl, nombre) => path.join(b.dl, 'MangaReader', dl, nombre);
+    const seq = (n) => Array.from({ length: n }, (_, i) => i + 1).join(' ');
+    // Abre el diálogo de guardar en un capítulo y espera a que termine de buscar (también lo que no muestra el lector)
+    const abrir = async (url, cuantas, ms = 60000) => {
+      const pg = await b.cdp.open(url);
+      await pg.waitFor(`document.readyState === 'complete'`, 'el capítulo', 20000);
+      await sleep(400);
+      await pedir(b, url, 'save');
+      await pg.waitFor(`${LISTO} && document.querySelectorAll('#mr-save .mr-thumb').length >= ${cuantas}`, `las ${cuantas} miniaturas`, ms).catch(() => {});
+      await sleep(300);
+      return pg;
+    };
+    const guardar = async (pg, nombre) => {
+      await pg.eval(`(() => { const n = document.querySelector('#mr-save-name'); n.value = ${JSON.stringify(nombre)}; n.dispatchEvent(new Event('input', { bubbles: true }));
+        if (!document.querySelector('#mr-save-cbz').checked) document.querySelector('#mr-save-cbz').click();
+        if (document.querySelector('#mr-save-pdf').checked) document.querySelector('#mr-save-pdf').click();
+        document.querySelector('#mr-save-go').click(); })()`);
+      await pg.waitFor(`/success|error/.test(document.querySelector('#mr-save-status').className)`, 'el guardado', 120000).catch(() => {});
+      await sleep(800);
+      return pg.eval(`document.querySelector('#mr-save-status').textContent`);
+    };
+    const miniaturas = (pg) => pg.eval(`document.querySelectorAll('#mr-save .mr-thumb.on').length + ' tildadas'`);
+
+    // 1) Un lector de una página por vez ("1 / 18" y "Siguiente"): se recorre, y queda otra vez en la primera página
+    {
+      const pg = await abrir(S + '/lec/uno/3', 18);
+      const lector = await pg.eval(`document.getElementById('cuenta').textContent + ' · ' + document.getElementById('pagina').src.split('/').pop() + ' · scroll ' + window.scrollY`);
+      eq('un lector de una página por vez que dice "1 / 18": el diálogo lo recorre con "Siguiente" y junta las 18; el lector queda otra vez en la primera página',
+        `${await miniaturas(pg)} · ${(await pg.eval(CONTADOR)).split(' · ').filter(t => /páginas|salieron/.test(t)).join(' · ')} · lector: ${lector}`,
+        '18 tildadas · 18 de 18 páginas · salieron de el lector, recorrido página por página · lector: 1 / 18 · 1.jpg · scroll 0');
+      const st = await guardar(pg, 'Lec/Uno 3');
+      eq('  y el CBZ tiene las 18, en orden', `${marcas(del('Lec', 'Uno 3.cbz'))} · ${/incompleto/i.test(st) ? 'dice incompleto' : 'entero'}`, `${seq(18)} · entero`);
+      await pg.close();
+    }
+    // 2) Dos páginas a la vista con ceros adelante y "Página 1 de 12": la secuencia del molde, verificada
+    {
+      const pg = await abrir(S + '/lec/ceros/2', 12);
+      eq('dos páginas a la vista (001.jpg y 002.jpg) y "Página 1 de 12": las demás salen de la secuencia del molde, verificada con un pedido de verdad',
+        `${await miniaturas(pg)} · ${(await pg.eval(CONTADOR)).split(' · ').filter(t => /salieron/.test(t)).join('')}`, '12 tildadas · salieron de la secuencia de las páginas, armada con su molde y verificada');
+      await guardar(pg, 'Lec/Ceros 2');
+      eq('  el CBZ, las 12 en orden', marcas(del('Lec', 'Ceros 2.cbz')), seq(12));
+      await pg.close();
+    }
+    // 3) La lista que trae la página en un <script>
+    {
+      const pg = await abrir(S + '/lec/json/1', 10);
+      eq('una página a la vista, "1 / 10" y la lista entera en un <script>: salen las 10 de la lista (sin el logo de otra carpeta)',
+        `${await miniaturas(pg)} · ${(await pg.eval(CONTADOR)).split(' · ').filter(t => /salieron/.test(t)).join('')}`, '10 tildadas · salieron de la lista que trae la página');
+      await pg.close();
+    }
+    // 4) Una imagen suelta (…/01.jpg): el listado de su carpeta
+    {
+      const pg = await abrir(S + '/lec/carpeta/2/01.jpg', 8);
+      const orden = await pg.eval(`[...document.querySelectorAll('#mr-save .mr-thumb img')].map(i => i.src.match(/(\\d+)\\.jpg$/)[1]).join(' ')`).catch(e => 'error: ' + e.message);
+      eq('la pestaña es una imagen suelta (…/01.jpg): el listado de su carpeta da las 8, ordenadas por su número (sin el .txt)', `${await miniaturas(pg).catch(() => '?')} · ${orden}`, '8 tildadas · 01 02 03 04 05 06 07 08');
+      await pg.close();
+    }
+    // 5) Un lector que dice 18 y tiene 12: se guarda como incompleto, y se dice el hueco
+    {
+      const pg = await abrir(S + '/lec/corto/2', 12);
+      eq('un lector que dice "1 / 18" y tiene 12: el diálogo dice el hueco', (await pg.eval(CONTADOR)).split(' · ').filter(t => /lector dice|de \d+ páginas/.test(t)).join(' · '), '12 de 12 páginas · el lector dice 18 y encontré 12');
+      const st = await guardar(pg, 'Lec/Corto 2');
+      eq('  al guardarlo de a uno queda como incompleto: " (incompleto)" en el nombre, y lo dice',
+        `${marcas(del('Lec', 'Corto 2 (incompleto).cbz'))} · ${st.split('\n').filter(l => /lector dice|incompleto/.test(l)).join(' / ')}`,
+        `${seq(12)} · ⚠️ El lector dice 18 y encontré 12 / ⚠️ Lo guardé como incompleto: "Corto 2 (incompleto)"`);
+      await pg.close();
+    }
+    // 6) Una imagen cortada en el sitio
+    {
+      const pg = await abrir(S + '/lec/cortada/1', 6);
+      const st = await guardar(pg, 'Lec/Cortada 1');
+      eq('una página que el sitio sirve cortada (un JPEG sin su final): se vuelve a pedir, llega igual, y va igual, anotada "cortada en el sitio"',
+        `${marcas(del('Lec', 'Cortada 1.cbz'))} · ${st.split('\n').filter(l => /cortad/.test(l)).join('')} · el armador la pidió ${L.armador['/lec/img/cortada/1/4.jpg'] || 0} veces`,
+        `${seq(6)} · ⚠️ La página 4 llega cortada del sitio (la guardé igual) · el armador la pidió 2 veces`);
+      await pg.close();
+    }
+    // 7) Una página de error que llega con 200 al armador
+    {
+      const pg = await abrir(S + '/lec/error/1', 6);
+      const st = await guardar(pg, 'Lec/Error 1');
+      eq('una página de error que el sitio le manda al armador con 200: no entra al capítulo (se reintenta y falta), y el capítulo queda incompleto',
+        `${marcas(del('Lec', 'Error 1 (incompleto).cbz'))} · ${fs.existsSync(del('Lec', 'Error 1.cbz')) ? 'hay uno sin el sufijo' : 'ninguno sin el sufijo'} · ${st.split('\n').filter(l => /página 5/.test(l)).join('')} · el armador la pidió ${L.armador['/lec/img/error/1/5.jpg'] || 0} veces`,
+        '1 2 3 4 6 · ninguno sin el sufijo · ⚠️ No se pudo bajar la página 5 · el armador la pidió 3 veces');
+      await pg.close();
+    }
+    // 8) Cargar a mano: carpeta, total, desde y hasta (otra serie, con ceros), sin bajar nada hasta guardar
+    // (una versión sin el cuadro no lo puede armar: se anotan las dos como falladas y el área sigue con el lote)
+    if (!(await (async () => { const pg = await b.cdp.open(S + '/lec/espera/2'); await pg.waitFor(`document.readyState === 'complete'`, 'el capítulo', 20000); await pedir(b, S + '/lec/espera/2', 'save'); await sleep(1500);
+      const hay = await pg.eval(`!!document.querySelector('#mr-save-mano')`); await pg.close(); return hay; })())) {
+      eq('cargar a mano: la carpeta, desde "001" y hasta "012" arman la lista (con ceros, por "001"), para revisarla, sin que el armador pida nada todavía', '(el diálogo no tiene "Cargar a mano")', '12 tildadas');
+      eq('  al guardar, el CBZ sale con las 12 de la lista', '(el diálogo no tiene "Cargar a mano")', seq(12));
+    } else {
+      const pg = await abrir(S + '/lec/espera/2', 5);
+      // (el selector va armado con una variable: se busca adentro del shadow root con RAIZ)
+      await pg.eval(`(() => { document.querySelector('#mr-save-mano').open = true; const v = (id, x) => { const e = ${RAIZ}.querySelector('#' + id); e.value = x; e.dispatchEvent(new Event('input', { bubbles: true })); };
+        v('mr-mano-carpeta', ${JSON.stringify(S + '/lec/img/ceros/7/')}); v('mr-mano-desde', '001'); v('mr-mano-hasta', '012'); document.querySelector('#mr-mano-armar').click(); })()`);
+      await sleep(500);
+      const antes = Object.keys(L.armador).filter(u => u.startsWith('/lec/img/ceros/7/')).length;
+      eq('cargar a mano: la carpeta, desde "001" y hasta "012" arman la lista (con ceros, por "001"), para revisarla, sin que el armador pida nada todavía',
+        `${await miniaturas(pg)} · ${await pg.eval(`document.querySelector('#mr-mano-msg').textContent`)} · pedidos del armador: ${antes}`,
+        '12 tildadas · Armé 12 páginas: 001.jpg … 012.jpg. Revisalas en las miniaturas antes de guardar. · pedidos del armador: 0');
+      await guardar(pg, 'Lec/A mano');
+      eq('  al guardar, el CBZ sale con las 12 de la lista', marcas(del('Lec', 'A mano.cbz')), seq(12));
+      await pg.close();
+    }
+
+    // ── En un lote ──
+    await b.ext.eval(`chrome.storage.local.remove(['cola', 'esperaSitio', 'intentosCortos'])`);
+    await b.setStorage({ ritmo: { pausa: 0, espera429: 2 } });
+    const FIN = /^(✅ )?(Listo|Cancelado|Parado)/;
+    const lote = async (serie, soloEl1 = true) => {
+      const pg = await abrirLote(b, `${S}/lec/${serie}/`, 3);
+      await pg.eval(`(() => { const c = document.querySelector('#mr-chapter-cbz'), p = document.querySelector('#mr-chapter-pdf'); if (!c.checked) c.click(); if (p.checked) p.click();
+        document.querySelector('#mr-chapter-all').click(); })()`);
+      if (soloEl1) await pg.eval(`[1, 2].forEach(i => { const x = document.querySelector('#mr-chapter-list .mr-chapter-item[data-i="' + i + '"] input'); if (x.checked) x.click(); })`);
+      return pg;
+    };
+    const correrLote = async (pg, boton = '#mr-chapter-go') => {
+      const antes = await pg.eval(`document.querySelector('#mr-chapter-status').textContent`);
+      await pg.eval(`document.querySelector('${boton}').click()`);
+      let t = '';
+      for (const hasta = Date.now() + 240000; Date.now() < hasta; await sleep(250)) {
+        t = await pg.eval(`document.querySelector('#mr-chapter-status').textContent`).catch(() => '');
+        if (t !== antes && FIN.test(t)) break;
+      }
+      return t;
+    };
+    // 9) Una imagen que responde 503 tres veces y después sirve: el capítulo sale entero en el primer intento
+    {
+      const pg = await lote('espera');
+      const t = await correrLote(pg);
+      eq('lote: la 3.ª página responde 503 (Retry-After: 1) a la página y dos veces más al armador, y a la cuarta sirve: el capítulo sale entero en el primer intento (ya no se corta antes de armarlo)',
+        `${t.split('\n')[0]} · ${marcas(del('Espera', 'Espera 0001.cbz'))} · la 3 se pidió ${L.pedidos['/lec/img/espera/1/3.jpg'] || 0} veces (${L.armador['/lec/img/espera/1/3.jpg'] || 0} el armador)`,
+        `✅ Listo: 1 capítulo guardado · ${seq(6)} · la 3 se pidió 4 veces (3 el armador)`);
+      await pg.close();
+    }
+    // 10) Un lector de una página por vez en un lote (la pestaña en segundo plano)
+    {
+      const pg = await lote('uno');
+      const t = await correrLote(pg);
+      eq('lote: un lector de una página por vez, recorrido en su pestaña en segundo plano: el capítulo sale con las 18',
+        `${t.split('\n')[0]} · ${marcas(del('Uno', 'Uno 0001.cbz'))}`, `✅ Listo: 1 capítulo guardado · ${seq(18)}`);
+      await pg.close();
+    }
+    // 11) El lector dice 18 y tiene 12: no se guarda y queda para reintentar; si el reintento encuentra lo mismo, se guarda como incompleto
+    {
+      const pg = await lote('corto');
+      const t1 = await correrLote(pg);
+      const cola1 = colaComo(await b.storage('cola'));
+      eq('lote: un lector que dice 18 y tiene 12 no se guarda: lo dice y queda para reintentar, como un 503',
+        `${t1.split('\n').filter(l => /Listo|Capítulo 1/.test(l)).join(' / ')} · ${b.ls('Corto')} · cola: ${cola1}`,
+        'Listo: 0 capítulos guardados · 1 con problemas / Capítulo 1: el lector dice 18 y encontré 12 · (no existe) · cola: 1 fallo (el lector dice 18 y encontré 12)');
+      const t2 = await correrLote(pg, '#mr-cola-reintentar');
+      eq('  al reintentarlo encuentra las mismas 12: insistir no cambia nada, se guarda como incompleto y queda listo',
+        `${t2.split('\n').filter(l => /Listo|Capítulo 1/.test(l)).join(' / ')} · ${b.ls('Corto')} · ${marcas(del('Corto', 'Corto 0001 (incompleto).cbz'))}`,
+        `Listo: 0 capítulos guardados · 1 guardado como incompleto · 1 con problemas / Capítulo 1: guardado como incompleto: el lector dice 18 y encontré 12 · Corto 0001 (incompleto).cbz · ${seq(12)}`);
+      await pg.close();
+    }
+    await b.ext.eval(`chrome.storage.local.remove(['cola', 'esperaSitio', 'intentosCortos', 'ritmo'])`);
   },
 };
 

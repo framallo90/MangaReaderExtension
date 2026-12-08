@@ -28,7 +28,9 @@ fs.mkdirSync(salida, { recursive: true });
 
 const una = (re) => { if (!re.test(src)) throw new Error(`content.js de ${version} no tiene ${re}`); return line(src, re); };
 const bloque = (nombre, asinc) => grab(src, new RegExp(`${asinc ? 'async ' : ''}function ${nombre}\\(`));
-const ASINC = new Set(['collectPages', 'scrollThrough', 'paginasDeFondo', 'elegirFondo']);
+const ASINC = new Set(['collectPages', 'scrollThrough', 'paginasDeFondo', 'elegirFondo',
+  // (0.12.0, fase 2: los lectores de una página por vez, de la extensión 2.11.6)
+  'irAlPrincipio', 'caminarLector', 'verificarSecuencia', 'extenderSecuencia', 'listadoDeCarpeta', 'completarPaginas']);
 const bloques = (nombres) => nombres.map(n => bloque(n, ASINC.has(n))).join('\n\n');
 
 // ── Para una página abierta (necesitan document y location) ──
@@ -36,7 +38,9 @@ const LINEAS_PAGINA = [/const OURS = /, /const MIN_SIDE = /, /const PROBE_CONCUR
   /const SAGAS = /, /let userSagas = /, /let esquemaNombres = /, /const noSlash = /, /const MONTH_RE = /,
   /const SVG_NS = /, /let fondosRecientes = /, /const unaPorPagina = /, /const sinRellenos = /,
   // (un desplegable de capítulos que dice "Cargando…" hasta que se lo toca: extensión 2.11.5, programa 0.11.4)
-  /const CARGANDO_RE = /, /const opcionesDeLaPagina = /];
+  /const CARGANDO_RE = /, /const opcionesDeLaPagina = /,
+  // (los lectores de una página por vez: extensión 2.11.6, programa 0.12.0 fase 2)
+  /const TOPE_PAGINAS = /, /const TOPE_HUECOS = /, /const PASO_LECTOR = /, /const IMAGEN_URL_RE = /, /let totalVisto = /];
 const FUNCIONES_PAGINA = ['absUrl', 'srcsetBest', 'lazyUrl', 'imgUrl', 'probeSize', 'urlDir', 'collectPages', 'flagNonPages',
   'countCandidates', 'sanitizeSegment', 'sanitizePath', 'chapterParam', 'cleanSerie', 'detectChapter', 'fmtNum', 'nameFor',
   'suggestName', 'pageKey', 'splitChapterUrl', 'numForms', 'isDateArchive', 'collectChapters', 'nextChapterUrl',
@@ -46,7 +50,13 @@ const FUNCIONES_PAGINA = ['absUrl', 'srcsetBest', 'lazyUrl', 'imgUrl', 'probeSiz
   'direccionDeFondo', 'urlsDeFondo', 'fondosDe', 'contenedorDeFondos', 'fondosDelContenedor', 'paginasDeFondo',
   'lectorDeFondoEnMarcos', 'elegirFondo', 'cuentaDeFondo', 'destinoDeTapa', 'esGrillaDeTapas', 'serieDeFondo', 'fondosDelAdaptador', 'marcoHijo',
   'linkDeTarjeta', 'linkQueNoEsPagina', 'marcoGrande', 'fondoValeAca', 'hayMarcoGrande',
-  'despertarDesplegables'];
+  'despertarDesplegables',
+  // los lectores de una página por vez (2.11.6): el total, caminar el lector, el molde, la lista de la página, el
+  // listado de la carpeta y la carga a mano. traerImagenes no: el programa tiene la suya (explorar.js), que pide
+  // con la sesión y el proxy de las páginas
+  'leerContador', 'totalDelLector', 'totalDelCapitulo', 'botonSiguiente', 'imagenGrande', 'irAlPrincipio', 'caminarLector',
+  'moldeDePaginas', 'urlDelMolde', 'numeroEnMolde', 'secuenciaDelMolde', 'verificarSecuencia', 'extenderSecuencia',
+  'listaDeLaPagina', 'listadoDeCarpeta', 'paginasAMano', 'completarPaginas', 'numeroDeImagen'];
 
 const aviso = `// GENERADO por scripts/generar.js a partir de ${version}. No editar: los cambios van en la extensión\n// o en src/pagina/ (explorar.js y galeria.js).\n`;
 const pagina = `${aviso}(function () {
@@ -78,12 +88,14 @@ ${fs.readFileSync(path.join(__dirname, '..', 'src', 'pagina', 'galeria.js'), 'ut
 
 // ── Para el programa mismo (sin página) ──
 const FUNCIONES_NUCLEO = ['sanitizeSegment', 'sanitizePath', 'fmtNum', 'nameFor', 'splitChapterUrl', 'numForms', 'chaptersFromLinks',
-  'contextoPlantilla', 'nombrePorPlantilla'];
+  'contextoPlantilla', 'nombrePorPlantilla',
+  // (0.12.0, fase 2) "Cargar a mano" en "Revisar páginas": la secuencia con el molde, sin una página abierta
+  'urlDir', 'moldeDePaginas', 'urlDelMolde', 'secuenciaDelMolde', 'paginasAMano'];
 const nucleo = `${aviso}${sagas}
 
 ${plantilla}
 
-${[/const SAGAS = /, /let userSagas = /, /let esquemaNombres = /, /const noSlash = /].map(una).join('\n')}
+${[/const SAGAS = /, /let userSagas = /, /let esquemaNombres = /, /const noSlash = /, /const TOPE_PAGINAS = /].map(una).join('\n')}
 
 ${bloques(FUNCIONES_NUCLEO)}
 
@@ -94,7 +106,7 @@ function sagaDe(serie, numero) {
   return s ? s[2] : '';
 }
 
-module.exports = { sanitizeSegment, sanitizePath, fmtNum, nameFor, splitChapterUrl, numForms, chaptersFromLinks, sagaDe,
+module.exports = { sanitizeSegment, sanitizePath, fmtNum, nameFor, splitChapterUrl, numForms, chaptersFromLinks, sagaDe, paginasAMano, TOPE_PAGINAS,
   aplicarPlantilla, plantillaColisiona, marcadoresDesconocidos, PLANTILLA_DEFECTO,
   setSagas: (s) => { userSagas = s || {}; },
   // Plantilla de nombres propia. Vacía o igual a la predeterminada es "sin plantilla": el nombre de siempre

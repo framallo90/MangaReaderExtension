@@ -14,7 +14,8 @@ const GUARDAR_TRAS = 2000;            // se escribe una vez, un rato después de
 // Cómo se lee (integridad.js): si cambia la regla, lo recordado con la de antes no vale y se vuelve a leer.
 // 2: la revisión del 07-12-2026 (una entrada que no es imagen, SVG, RAR con extensión de ZIP, los PDF que
 // aceptan los lectores, la firma de una carpeta con los nombres…).
-const LECTURA = 2;
+// 3: la fase 2 (08-12-2026): las imágenes cortadas de una carpeta (`cortadas`) y los topes al leer un ZIP.
+const LECTURA = 3;
 
 function crearVerificados({ archivo, PRUEBA }) {
   let mapa = null, lecturas = 0, temporizador = null;
@@ -46,8 +47,9 @@ function crearVerificados({ archivo, PRUEBA }) {
   const escribirLuego = () => { clearTimeout(temporizador); temporizador = setTimeout(escribir, GUARDAR_TRAS); };
 
   // El veredicto de un archivo (integridad.veredicto), leyéndolo solo si hace falta.
-  // `deNuevo`: lo lee aunque ya se haya verificado (lo pide "Revisar todo de nuevo").
-  async function revisar(ruta, esperadas, { deNuevo = false } = {}) {
+  // `deNuevo`: lo lee aunque ya se haya verificado (lo pide "Revisar todo de nuevo"). (fase 2) `aceptadas`: las
+  // páginas que el sitio sirve cortadas y se aceptaron así al bajarlas (las anota el registro).
+  async function revisar(ruta, esperadas, { deNuevo = false, aceptadas = [] } = {}) {
     cargar();
     const firma = await integridad.firmaDe(ruta);
     if (!firma) return integridad.veredicto({ tipo: 'otro', roto: 'no está', desconocido: '', paginas: null }, esperadas);
@@ -60,7 +62,7 @@ function crearVerificados({ archivo, PRUEBA }) {
       // (si mientras se leía cambió, no se recuerda: la próxima vez se lee de nuevo)
       if (await integridad.firmaDe(ruta) === firma) recordar(k, firma, lectura);
     }
-    return integridad.veredicto(lectura, esperadas);
+    return integridad.veredicto(lectura, esperadas, aceptadas);
   }
   // Un archivo que se acaba de escribir y verificar: se anota sin volver a leerlo
   async function anotar(ruta, lectura) {

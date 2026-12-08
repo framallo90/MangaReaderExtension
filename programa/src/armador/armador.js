@@ -13,9 +13,10 @@ window.armar = async (msg) => {
   let r;
   try { r = await build(msg); } catch (e) { return { error: String((e && e.message) || e), esperar: (e && e.esperar) || null }; }
   finally { for (const u of msg.urls) if (window.mrDelTrabajo.get(u) === msg.jobId) window.mrDelTrabajo.delete(u); }
-  const incompleto = (r.failed && r.failed.length) || msg.faltanAntes;
+  // (fase 2: también si un archivo no pasó la verificación del armador; `cortadas`, las páginas que el sitio sirve cortadas)
+  const incompleto = (r.failed && r.failed.length) || msg.faltanAntes || (r.verificacion && r.verificacion.length);
   const ruta = msg.rutaFija || (incompleto && msg.rutaIncompleta ? msg.rutaIncompleta : msg.path);
-  const out = { pages: r.pages, failed: r.failed || [], archivos: [], esperar: r.esperar || null, ruta };
+  const out = { pages: r.pages, failed: r.failed || [], archivos: [], esperar: r.esperar || null, ruta, cortadas: r.cortadas || [], verificacion: r.verificacion || [] };
   for (const f of r.files) {
     const rel = f.kind === 'img' ? `${ruta}/${f.name}` : `${ruta}.${f.kind}`;
     try {

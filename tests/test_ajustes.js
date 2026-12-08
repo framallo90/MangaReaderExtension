@@ -23,7 +23,8 @@ const { eq, fin } = probador();
   eq('el sitio dice cuánto esperar (Retry-After en segundos): se espera eso', [A.esperaReintento(0, '1'), A.esperaReintento(2, '7')].join(','), '1000,7000');
   eq('  o hasta una fecha', A.esperaReintento(0, 'Mon, 23 Nov 2026 12:00:05 GMT', Date.parse('Mon, 23 Nov 2026 12:00:00 GMT')), 5000);
   eq('  si no dice nada: 2, 4 y 8 segundos', [0, 1, 2].map(i => A.esperaReintento(i, '')).join(','), '2000,4000,8000');
-  eq('  y nunca más de un minuto, aunque pida una hora', A.esperaReintento(0, '3600'), 60000);
+  // (2.11.6) Lo que pide el sitio para una imagen se respeta hasta 2 minutos por espera (hasta la 2.11.5, uno)
+  eq('  y nunca más de dos minutos, aunque pida una hora; 90 s se esperan enteros (2.11.6)', [A.esperaReintento(0, '3600'), A.esperaReintento(0, '90')].join(','), '120000,90000');
   eq('  un Retry-After que no se entiende vale como si no estuviera', A.esperaReintento(1, 'pronto'), 4000);
   eq('reconoce el motivo "el sitio pidió esperar"', [A.pidioEsperar('No se pudo leer ninguna página (HTTP 429)'), A.pidioEsperar('HTTP 429: el sitio pidió esperar'), A.pidioEsperar('Sin páginas (encontré 0)')].join(','), 'true,true,false');
   // (2.11.1) Un 503 es el mismo pedido que un 429; un 500 o un 404 son otra cosa
@@ -122,49 +123,69 @@ const { eq, fin } = probador();
   // ── La bajada de una página (offscreen.js), con el sitio y el reloj simulados ──
   // respuestas: lo que contesta el sitio en cada pedido de esa página, en orden
   const off = require(path.join(dir, 'offscreen.js'));
+  // Lo que devuelve el sitio simulado como página: un JPG mínimo (hasta la 2.11.5 bastaban 3 bytes cualquiera;
+  // desde la 2.11.6 el armador no acepta como página lo que no es una imagen)
+  const JPG_MIN = () => new Uint8Array([0xFF, 0xD8, 0xFF, 0xE0, 0, 2, 0xFF, 0xD9]).buffer;
   if (typeof off.fetchRetry === 'function') {
     const real = { fetch: globalThis.fetch, setTimeout: globalThis.setTimeout };
     const bajar = async (respuestas) => {
       const esperas = []; let pedidos = 0;
-      globalThis.setTimeout = (f, ms) => { if (ms < 30000) esperas.push(ms); return real.setTimeout(f, ms >= 30000 ? ms : 0); };   // (el de 30 s es el límite de cada pedido)
+      // (el de 30 s justos es el límite de cada pedido: ese corre de verdad, y se cancela cuando llega la respuesta)
+      globalThis.setTimeout = (f, ms) => { if (ms !== 30000) esperas.push(ms); return real.setTimeout(f, ms === 30000 ? ms : 0); };
       globalThis.fetch = async () => {
         const r = respuestas[Math.min(pedidos++, respuestas.length - 1)];
         return typeof r === 'number'
           ? { ok: false, status: r, headers: { get: () => null } }
           : r.status ? { ok: false, status: r.status, headers: { get: (h) => (/retry-after/i.test(h) ? r.retryAfter : null) } }
-                     : { ok: true, status: 200, headers: { get: () => null }, arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer };
+                     : { ok: true, status: 200, headers: { get: () => null }, arrayBuffer: async () => (r.cuerpo ? new TextEncoder().encode(r.cuerpo).buffer : JPG_MIN()) };
       };
       let fin;
       try { fin = (await off.fetchRetry('https://s.com/p.jpg')).length + ' bytes'; } catch (e) { fin = e.message; }
       Object.assign(globalThis, real);
       return `${fin} · ${pedidos} pedidos · esperas: ${esperas.join(',') || 'ninguna'}`;
     };
-    eq('una página que responde 429 con Retry-After: 1 → espera lo que dice y sale', await bajar([{ status: 429, retryAfter: '1' }, {}]), '3 bytes · 2 pedidos · esperas: 1000');
-    eq('  429 sin Retry-After, tres veces → 2, 4 y 8 segundos, y a la cuarta sale', await bajar([429, 429, 429, {}]), '3 bytes · 4 pedidos · esperas: 2000,4000,8000');
+    eq('una página que responde 429 con Retry-After: 1 → espera lo que dice y sale', await bajar([{ status: 429, retryAfter: '1' }, {}]), '8 bytes · 2 pedidos · esperas: 1000');
+    eq('  429 sin Retry-After, tres veces → 2, 4 y 8 segundos, y a la cuarta sale', await bajar([429, 429, 429, {}]), '8 bytes · 4 pedidos · esperas: 2000,4000,8000');
     eq('  429 siempre → se reintenta 3 veces y queda en falla con su motivo', await bajar([429]), 'HTTP 429 · 4 pedidos · esperas: 2000,4000,8000');
-    eq('  503 con Retry-After también se espera', await bajar([{ status: 503, retryAfter: '3' }, {}]), '3 bytes · 2 pedidos · esperas: 3000');
+    eq('  503 con Retry-After también se espera', await bajar([{ status: 503, retryAfter: '3' }, {}]), '8 bytes · 2 pedidos · esperas: 3000');
+    // (2.11.6) La prueba del pedido: responde 503 tres veces y después sirve → a la cuarta sale, con las tres esperas
+    eq('una imagen que responde 503 tres veces y después sirve: tres reintentos con lo que pide el sitio, y a la cuarta sale (2.11.6)',
+      await bajar([{ status: 503, retryAfter: '1' }, { status: 503, retryAfter: '1' }, { status: 503, retryAfter: '1' }, {}]), '8 bytes · 4 pedidos · esperas: 1000,1000,1000');
+    eq('  si pide 90 s, se esperan los 90 (hasta la 2.11.5 se cortaba en 60)', await bajar([{ status: 429, retryAfter: '90' }, {}]), '8 bytes · 2 pedidos · esperas: 90000');
+    // (2.11.6) Una página de error que llega con 200: no es una imagen, se reintenta como un corte de red y queda en falla
+    eq('una página de error que llega con 200 ("probá más tarde") no es una página: se reintenta y queda en falla (2.11.6)',
+      await bajar([{ cuerpo: '<!DOCTYPE html><html><body>Probá más tarde</body></html>' }]), 'la respuesta no es una imagen · 3 pedidos · esperas: 700,1400');
+    eq('  y si a la segunda llega la imagen, sale', await bajar([{ cuerpo: '<html>portal del WiFi</html>' }, {}]), '8 bytes · 2 pedidos · esperas: 700');
     eq('  un 404 no se reintenta', await bajar([404, {}]), 'HTTP 404 · 1 pedidos · esperas: ninguna');
     eq('  503 siempre → las 3 esperas y los 2 reintentos comunes: 6 pedidos, y queda en falla', await bajar([503]), 'HTTP 503 · 6 pedidos · esperas: 2000,4000,8000,700,1400');
 
     // (2.11.1) El capítulo entero: qué informa el armador cuando una página queda afuera porque el
     // sitio pidió esperar. `sitio` dice qué contesta cada página (por su número); lo demás sale bien.
-    const capitulo = async (cuantas, sitio, cortar) => {
+    // `sitio(n, vez)`: lo que contesta la página n en su pedido número `vez` (desde 0): { status, retryAfter },
+    // { bytes } (un cuerpo cualquiera con 200) o null (la página, bien). `conReloj`: los tiempos corren de verdad
+    // (para medir el freno); si no, las esperas no tardan nada. `detalle(r)` cambia lo que se informa.
+    const capitulo = async (cuantas, sitio, cortar, { conReloj = false, detalle = null } = {}) => {
       if (typeof off.loadAll !== 'function') return '(el armador no lo informa)';
       let pedidos = 0;
+      const porPagina = {}, horas = {};
       const avisar = console.warn;
       console.warn = () => {};                                                    // el armador anota cada página que omite
       globalThis.chrome = { runtime: { sendMessage: async () => {} } };          // el aviso de avance
-      globalThis.setTimeout = (f, ms) => real.setTimeout(f, ms >= 30000 ? ms : 0);
+      if (!conReloj) globalThis.setTimeout = (f, ms) => real.setTimeout(f, ms === 30000 ? ms : 0);
       globalThis.fetch = async (u) => {
         pedidos++;
-        const r = sitio(+u.match(/(\d+)\.jpg$/)[1]);
-        return r ? { ok: false, status: r.status, headers: { get: (h) => (/retry-after/i.test(h) ? r.retryAfter || null : null) } }
-                 : { ok: true, status: 200, headers: { get: () => null }, arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer };
+        const n = +u.match(/(\d+)\.jpg$/)[1], vez = porPagina[n] = (porPagina[n] ?? -1) + 1;
+        (horas[n] = horas[n] || []).push(Date.now());
+        if (conReloj) await new Promise(r => real.setTimeout(r, typeof conReloj === 'function' ? conReloj(n, vez) : 50));   // lo que tarda el sitio en contestar
+        const r = sitio(n, vez);
+        if (r && r.status) return { ok: false, status: r.status, headers: { get: (h) => (/retry-after/i.test(h) ? r.retryAfter || null : null) } };
+        return { ok: true, status: 200, headers: { get: () => null }, arrayBuffer: async () => (r && r.bytes ? Uint8Array.from(r.bytes).buffer : JPG_MIN()) };
       };
       let fin;
       try {
         const r = await off.loadAll(Array.from({ length: cuantas }, (_, i) => `https://s.com/${i + 1}.jpg`), 'j', false, cortar);
-        fin = `${r.pages.filter(Boolean).length} de ${cuantas} · faltó: ${r.failed.join(',') || 'ninguna'} · esperar: ${r.esperar ? `${r.esperar.status} (Retry-After: ${r.esperar.retryAfter || 'no vino'})` : 'no'}`;
+        fin = detalle ? detalle(r, { porPagina, horas })
+          : `${r.pages.filter(Boolean).length} de ${cuantas} · faltó: ${r.failed.join(',') || 'ninguna'} · esperar: ${r.esperar ? `${r.esperar.status} (Retry-After: ${r.esperar.retryAfter || 'no vino'})` : 'no'}`;
       } catch (e) { fin = `${e.message} · esperar: ${e.esperar ? e.esperar.status : 'no'}`; }
       Object.assign(globalThis, real);
       delete globalThis.chrome;
@@ -172,15 +193,41 @@ const { eq, fin } = probador();
       return `${fin} · ${pedidos} pedidos`;
     };
     const la3 = (r) => (n) => (n === 3 ? r : null);
+    // (la dirección de la imagen que agotó sus reintentos sale en el mensaje desde la 2.11.6: acá se la reemplaza por "<imagen>")
+    const sinDireccion = (t) => t.replace(/ · https:\/\/s\.com\/\d+\.jpg/, ' · <imagen>');
     eq('la 3ª página de un capítulo responde 503 siempre: el armador dice que faltó porque el sitio pidió esperar, y cuánto pidió',
       await capitulo(6, la3({ status: 503, retryAfter: '2' })), '5 de 6 · faltó: 3 · esperar: 503 (Retry-After: 2) · 11 pedidos');
     eq('  si falta por otra cosa (404), no dice que haya que esperar', await capitulo(6, la3({ status: 404 })), '5 de 6 · faltó: 3 · esperar: no · 6 pedidos');
     eq('  todas responden 503: se piden todas, con sus esperas, y el error lleva el motivo', await capitulo(10, () => ({ status: 503 })), 'No se pudo leer ninguna página (HTTP 503) · esperar: 503 · 60 pedidos');
     eq('en un lote (soloEntero) la primera que queda afuera corta el capítulo: no se arma a medias y las que faltaban no se piden',
-      await capitulo(10, () => ({ status: 503 }), true), 'HTTP 503: el sitio pidió esperar · esperar: 503 · 24 pedidos');
+      sinDireccion(await capitulo(10, () => ({ status: 503 }), true)), 'HTTP 503: el sitio pidió esperar · <imagen> · esperar: 503 · 24 pedidos');
     eq('  una sola alcanza para cortarlo, y el motivo es el mismo que cuando lo responde la página del capítulo',
-      (await capitulo(6, la3({ status: 429 }), true)).split(' · ').slice(0, 2).join(' · ') + ' · ' + A.pidioEsperar('HTTP 429: el sitio pidió esperar'), 'HTTP 429: el sitio pidió esperar · esperar: 429 · true');
+      sinDireccion(await capitulo(6, la3({ status: 429 }), true)).split(' · ').slice(0, 3).join(' · ') + ' · ' + A.pidioEsperar('HTTP 429: el sitio pidió esperar'), 'HTTP 429: el sitio pidió esperar · <imagen> · esperar: 429 · true');
     eq('  y un 404 no lo corta: en un lote también sale con lo que hay', await capitulo(6, la3({ status: 404 }), true), '5 de 6 · faltó: 3 · esperar: no · 6 pedidos');
+
+    // ── (2.11.6) Lo nuevo del armador ──
+    eq('el mensaje dice qué imagen agotó sus reintentos, no un genérico (en un lote, y en lo que informa al guardar de a uno)',
+      `${(await capitulo(6, la3({ status: 429 }), true)).split(' · ').slice(0, 2).join(' · ')} | ${await capitulo(6, la3({ status: 503 }), false, { detalle: (r) => `esperar con: ${r.esperar && r.esperar.url}` })}`,
+      'HTTP 429: el sitio pidió esperar · https://s.com/3.jpg | esperar con: https://s.com/3.jpg · 11 pedidos');
+    // El freno del sitio vale para todas: la 3 recibe un 503 con "Retry-After: 0.4"; las que se piden después
+    // (la 5 y la 6) esperan ese freno aunque a ellas no se lo hayan pedido. Corre con el reloj de verdad: el 503 llega
+    // enseguida y las otras tardan 50 ms (las que ya estaban pedidas cuando llegó el 503 no se pueden frenar).
+    eq('el freno del sitio vale para todo el capítulo: si una imagen recibe "esperá 0,4 s", las que todavía no se pidieron esperan eso (2.11.6)',
+      await capitulo(6, (n, vez) => (n === 3 && vez === 0 ? { status: 503, retryAfter: '0.4' } : null), false, { conReloj: (n, vez) => (n === 3 && vez === 0 ? 0 : 50), detalle: (r, { horas }) => {
+        const freno = horas[3][0];                                                  // cuando llegó el 503
+        const tarde = [5, 6].map(n => horas[n][0] - freno >= 380 ? 'esperó' : `no esperó (${horas[n][0] - freno} ms)`);
+        return `${r.pages.filter(Boolean).length} de 6 · la 5: ${tarde[0]} · la 6: ${tarde[1]} · la 3 se pidió ${horas[3].length} veces`;
+      } }), '6 de 6 · la 5: esperó · la 6: esperó · la 3 se pidió 2 veces · 7 pedidos');
+    // Imagen cortada: un JPG sin su final (FFD9)
+    const CORTADA = [0xFF, 0xD8, 0xFF, 0xE0, 0, 4, 1, 2, 3, 4];
+    const OTRA_CORTADA = [0xFF, 0xD8, 0xFF, 0xE0, 0, 4, 9, 9, 9, 9];
+    const informe = (r, { horas }) => `${r.pages.filter(Boolean).length} de 6 · faltó: ${r.failed.join(',') || 'ninguna'} · cortadas en el sitio: ${(r.cortadas || []).join(',') || 'ninguna'} · pedidos de la 2: ${horas[2].length}, de la 4: ${horas[4].length}, de la 5: ${horas[5].length}`;
+    eq('una imagen que llega cortada se vuelve a pedir: si llega entera, va (la 4); si llega igual de cortada, va anotada "cortada en el sitio" (la 2); si llega cortada y distinta cada vez, falta (la 5) (2.11.6)',
+      await capitulo(6, (n, vez) => (n === 2 ? { bytes: CORTADA } : n === 4 && vez === 0 ? { bytes: CORTADA } : n === 5 ? { bytes: vez % 2 ? CORTADA : OTRA_CORTADA } : null), false, { detalle: informe }),
+      '5 de 6 · faltó: 5 · cortadas en el sitio: 2 · pedidos de la 2: 2, de la 4: 2, de la 5: 3 · 10 pedidos');
+    eq('  la página de error con 200 tampoco entra al capítulo: falta, en vez de ir como una página más',
+      await capitulo(6, (n) => (n === 4 ? { bytes: [...new TextEncoder().encode('<!DOCTYPE html><title>Error</title>')] } : null), false, { detalle: (r) => `${r.pages.filter(Boolean).length} de 6 · faltó: ${r.failed.join(',') || 'ninguna'}` }),
+      '5 de 6 · faltó: 4 · 8 pedidos');
   }
   fin();
 })();

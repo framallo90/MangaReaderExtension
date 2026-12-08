@@ -28,6 +28,9 @@ const CABECERA_CONOCIDA_RE = /\.(?:jpe?g|jpe|jfif|png|gif|webp|avif|bmp|svg)$/i;
 const SOBRA_RE = /(^|\/)(?:__MACOSX\/|\._)/;
 const PAGINA_SUELTA_RE = /^pagina_(\d+)\.[a-z0-9]+$/i;
 const crc32 = (b) => zlib.crc32(b) >>> 0;
+// (fase 2) Lo más que se acepta al leer un ZIP (los mismos de la extensión, offscreen.js): descomprimido, 4 GB en total y
+// 200 MB por entrada, y una entrada no más de 200 veces lo comprimido (eso, desde 1 MB). Pasado eso no se lee: "desconocido".
+const ZIP_TOPE_TOTAL = 4 * 1024 ** 3, ZIP_TOPE_ENTRADA = 200 * 1024 ** 2, ZIP_TOPE_RELACION = 200, ZIP_RELACION_DESDE = 1024 ** 2;
 
 // ── ZIP / CBZ ────────────────────────────────────────
 // Los datos de una entrada: guardada tal cual (0) o comprimida (8). Otra cosa, null (no se sabe leer).
@@ -133,6 +136,15 @@ function leerZip(buf) {
     roto = roto || (!empieza ? 'no es un ZIP' : 'está cortado: le falta el final');
   }
   if (!entradas.length && roto) return { tipo: 'cbz', roto, desconocido: '', paginas: 0 };
+  // (fase 2) Los topes, antes de descomprimir nada
+  let total = 0;
+  for (const e of entradas) {
+    total += e.tam;
+    const tope = e.tam > ZIP_TOPE_ENTRADA ? `la entrada ${e.nombre} ocuparía más de 200 MB`
+      : total > ZIP_TOPE_TOTAL ? 'lo descomprimido pasaría de 4 GB'
+      : e.metodo === 8 && e.tam >= ZIP_RELACION_DESDE && e.tam > e.comprimido * ZIP_TOPE_RELACION ? `la entrada ${e.nombre} se inflaría más de 200 veces` : '';
+    if (tope) return { tipo: 'cbz', roto: '', desconocido: `no lo reviso: ${tope}`, paginas: null };
+  }
   const malas = [], noImagenes = [], vistas = new Set();
   let info = null, sinSaber = 0, sinSaberImg = 0, enteras = 0;
   for (const e of entradas) {
@@ -264,21 +276,32 @@ function cabeceraDeImagen(b) {
   if (b[0] === 0x42 && b[1] === 0x4D) return true;                                           // BMP
   return esSvg(b);                                                                           // SVG
 }
+// (fase 2) ¿La imagen está cortada? Donde el formato dice dónde termina, lo mismo que mira el armador
+// (imagenCortada de offscreen.js): un JPEG termina con FFD9 (se busca en su último KB, por si trae relleno), un PNG
+// con su IEND; un WebP más corto que lo que dice su cabecera ya no pasa cabeceraDeImagen. Los demás no se miran.
+function imagenCortada(b) {
+  const cola = b.subarray(Math.max(0, b.length - 1024));
+  if (b.length >= 3 && b[0] === 0xFF && b[1] === 0xD8 && b[2] === 0xFF) { for (let i = cola.length - 2; i >= 0; i--) if (cola[i] === 0xFF && cola[i + 1] === 0xD9) return false; return true; }
+  if (b.length >= 8 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4E && b[3] === 0x47) return !cola.includes(Buffer.from('IEND', 'latin1'));
+  return false;
+}
+// (fase 2) `cortadas`: los números de las páginas que están cortadas. No hacen roto la carpeta acá: el veredicto
+// decide, porque una página que el sitio mismo sirve cortada se aceptó así al bajarla ("cortada en el sitio").
 async function leerCarpetaDeImagenes(dir) {
   let nombres = [];
   try { nombres = (await fs.promises.readdir(dir)).filter(n => PAGINA_SUELTA_RE.test(n)); }
   catch (e) { return { tipo: 'imgs', roto: '', desconocido: `no se pudo leer la carpeta (${e.code || e.message})`, paginas: null, numeros: [], noLeido: true }; }
-  const numeros = [], malas = [], sinLeer = [];
+  const numeros = [], malas = [], sinLeer = [], cortadas = [];
   for (const n of nombres) {
     let b;
     try { b = await fs.promises.readFile(path.join(dir, n)); }
     catch (e) { if (e.code !== 'ENOENT') sinLeer.push(n); continue; }        // (una que se borró recién no está, y nada más)
     // (una de un formato que no se sabe reconocer, como .jxl o .tif, cuenta sin mirarla)
     const ok = cabeceraDeImagen(b) || (b.length > 0 && IMAGEN_RE.test(n) && !CABECERA_CONOCIDA_RE.test(n));
-    if (ok) numeros.push(+n.match(PAGINA_SUELTA_RE)[1]); else malas.push(n);
+    if (ok) { numeros.push(+n.match(PAGINA_SUELTA_RE)[1]); if (imagenCortada(b)) cortadas.push(+n.match(PAGINA_SUELTA_RE)[1]); } else malas.push(n);
   }
   const unicos = [...new Set(numeros)].sort((a, b) => a - b);        // (pagina_001.jpg y pagina_001.png son la misma página)
-  const base = { tipo: 'imgs', desconocido: '', paginas: unicos.length, numeros: unicos };
+  const base = { tipo: 'imgs', desconocido: '', paginas: unicos.length, numeros: unicos, cortadas: [...new Set(cortadas)].sort((a, b) => a - b) };
   if (malas.length) return { ...base, roto: malas.length === 1 ? `la imagen ${malas[0]} está dañada` : `${malas.length} imágenes están dañadas` };
   // (no poder leer una no es que esté dañada: no se sabe cómo está, y no se recuerda)
   if (sinLeer.length) return { ...base, desconocido: `no se pudo leer ${sinLeer.length === 1 ? 'la imagen ' + sinLeer[0] : sinLeer.length + ' imágenes'}`, paginas: null, roto: '', noLeido: true };
@@ -308,10 +331,13 @@ async function leer(ruta) {
 }
 
 // El veredicto, con las páginas que debería tener (`esperadas`; si no se saben, las que diga el archivo:
-// el PageCount de un CBZ, o la última página de una carpeta de imágenes)
-function veredicto(l, esperadas) {
+// el PageCount de un CBZ, o la última página de una carpeta de imágenes). (fase 2) `aceptadas`: las páginas que
+// el sitio sirve cortadas y se aceptaron así al bajarlas (el registro las anota): una cortada que no está ahí, rompe.
+function veredicto(l, esperadas, aceptadas = []) {
   const n = Number.isFinite(esperadas) && esperadas > 0 ? esperadas : null;
   if (l.desconocido) return { estado: 'desconocido', paginas: null, esperadas: n, detalle: l.desconocido, faltan: [], web: l.web || '' };
+  const cortadas = (l.cortadas || []).filter(k => !(aceptadas || []).includes(k));
+  if (cortadas.length && !l.roto) l = { ...l, roto: cortadas.length === 1 ? `la página ${cortadas[0]} está cortada` : `las páginas ${cortadas.slice(0, 8).join(', ')}${cortadas.length > 8 ? '…' : ''} están cortadas` };
   let debe = n, faltan = [];
   if (l.tipo === 'cbz' && !debe) debe = l.declaradas || null;
   if (l.tipo === 'imgs') {
@@ -329,7 +355,7 @@ function veredicto(l, esperadas) {
   return { ...base, estado: 'bien', detalle: '' };
 }
 
-async function revisar(ruta, esperadas) { return veredicto(await leer(ruta), esperadas); }
+async function revisar(ruta, esperadas, aceptadas) { return veredicto(await leer(ruta), esperadas, aceptadas); }
 
 // La firma de un archivo (tamaño y fecha) o de una carpeta de imágenes (cuántas, cuánto pesan, la más
 // nueva y sus nombres: renombrar una página no cambia ni los tamaños ni las fechas): si cambia, lo que se sabía
@@ -352,4 +378,5 @@ async function firmaDe(ruta) {
   return `d${n}|${tam}|${nueva}|${crc32(Buffer.from(nombres.sort().join('\n')))}`;
 }
 
-module.exports = { leer, veredicto, revisar, firmaDe, leerZip, leerPdf, imagenesDeZip, porCabeceras, porIndice, cabeceraDeImagen, esSvg, crc32, PAGINA_SUELTA_RE, IMAGEN_RE };
+module.exports = { leer, veredicto, revisar, firmaDe, leerZip, leerPdf, imagenesDeZip, porCabeceras, porIndice, cabeceraDeImagen, esSvg, crc32, PAGINA_SUELTA_RE, IMAGEN_RE,
+  imagenCortada, ZIP_TOPE_TOTAL, ZIP_TOPE_ENTRADA, ZIP_TOPE_RELACION };

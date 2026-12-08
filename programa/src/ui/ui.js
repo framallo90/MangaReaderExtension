@@ -559,11 +559,14 @@ async function revisarPaginas() {
   estado('Buscando las páginas del capítulo…', 'trabajando');
   try {
     const url = actual.url, r = await mr.paginas(url);
-    if (!r.paginas.length) throw new Error('No encontré imágenes en esta página');
-    revision = { url, info: r, paginas: r.paginas, elegidas: new Set(r.paginas.filter(p => !p.motivo).map(p => p.url)) };
+    // (fase 2) Sin imágenes el panel se abre igual, con "Cargar a mano" a la vista: es para cuando no se encuentran
+    revision = { url, info: r, paginas: r.paginas, elegidas: new Set(r.paginas.filter(p => !p.motivo).map(p => p.url)), total: r.total || 0, como: r.como || '' };
     $('explorador').classList.add('revisando');
+    $('revMano').open = !r.paginas.length;
+    $('revManoMsg').textContent = $('revManoMsg').dataset.inicial || $('revManoMsg').textContent;
     dibujarRevision();
-    estado('Estas son todas las imágenes del capítulo. Las apagadas no se guardan: tocá una para cambiarla.', 'bien');
+    if (!r.paginas.length) estado('No encontré imágenes en esta página: podés cargarlas a mano (carpeta, total, desde y hasta).', 'error');
+    else estado('Estas son todas las imágenes del capítulo. Las apagadas no se guardan: tocá una para cambiarla.', 'bien');
   } catch (e) {
     estado('⚠️ ' + e.message, 'error');
   } finally {
@@ -576,7 +579,11 @@ function dibujarRevision() {
   if (!revision) return;
   const { paginas, elegidas } = revision;
   const avisos = paginas.filter(p => p.motivo).length;
-  $('revCuenta').textContent = `${elegidas.size} de ${plural(paginas.length, 'imagen', 'imágenes')}` + (avisos ? ` · ${plural(avisos, 'tomada por publicidad', 'tomadas por publicidad')}` : '');
+  // (fase 2) El hueco ("el lector dice 18 y encontré 12") y de dónde salieron las que el lector no mostraba
+  const encontradas = paginas.filter(p => !p.motivo).length;
+  $('revCuenta').textContent = `${elegidas.size} de ${plural(paginas.length, 'imagen', 'imágenes')}` + (avisos ? ` · ${plural(avisos, 'tomada por publicidad', 'tomadas por publicidad')}` : '') +
+    (revision.total > encontradas ? ` · el lector dice ${revision.total} y encontré ${encontradas}` : '') +
+    (revision.como ? ` · salieron de ${revision.como}` : '');
   let pagina = 0;
   $('revLista').replaceChildren(...paginas.map((p) => {
     const va = elegidas.has(p.url);
@@ -591,6 +598,23 @@ function dibujarRevision() {
   $('revBajar').textContent = `Descargar ${plural(elegidas.size, 'página', 'páginas')}`;
   refrescar();
   pedirTapas($('revLista'), revision.url);
+}
+// (fase 2) "Cargar a mano": arma la lista con el molde y la deja para revisar; no baja nada hasta "Descargar"
+async function armarRevisionAMano() {
+  if (!revision) return;
+  const msg = $('revManoMsg');
+  if (!msg.dataset.inicial) msg.dataset.inicial = msg.textContent;
+  try {
+    const r = await mr.aMano({ carpeta: $('revManoCarpeta').value, total: $('revManoTotal').value, desde: $('revManoDesde').value, hasta: $('revManoHasta').value,
+      conocidas: revision.paginas.map(p => p.url) });
+    if (r.error) { msg.textContent = '⚠️ ' + r.error; return; }
+    revision.paginas = r.urls.map(url => ({ url, ancho: 0, alto: 0, motivo: '' }));
+    revision.elegidas = new Set(r.urls);
+    revision.total = r.total;
+    revision.como = 'la secuencia cargada a mano';
+    msg.textContent = `Armé ${plural(r.urls.length, 'página', 'páginas')}: ${r.urls[0].split('/').pop()} … ${r.urls[r.urls.length - 1].split('/').pop()}. Revisalas antes de descargar.`;
+    dibujarRevision();
+  } catch (e) { msg.textContent = '⚠️ ' + e.message; }
 }
 function cerrarRevision() {
   revision = null;
@@ -876,12 +900,15 @@ function mostrarPausa(d) {
   $('colaPausa').hidden = !d;
   $('colaPausaTexto').textContent = d ? d.texto : '';
 }
+let crudoVisto = null;             // (fase 2) lo último que se supo del crudo: para preguntar antes de borrar el de los incompletos
 async function verCrudo(msg = '') {
   try {
     const c = await mr.crudo.ver();
     $('ajCrudo').textContent = c.capitulos ? `${c.texto} de ${plural(c.capitulos, 'capítulo', 'capítulos')}` + (c.protegidos ? ` (${plural(c.protegidos, 'en la cola o incompleto: ese no se borra', 'en la cola o incompletos: esos no se borran')})` : '')
       : 'vacío';
-    $('ajBorrarCrudo').disabled = !c.capitulos || c.capitulos === c.protegidos;
+    // (fase 2: también con solo crudo de incompletos, que se puede borrar si se confirma)
+    $('ajBorrarCrudo').disabled = !c.capitulos || (c.capitulos === c.protegidos && !c.incompletos);
+    crudoVisto = c;
   } catch (e) {
     $('ajCrudo').textContent = '⚠️ ' + e.message;
   }
@@ -1472,6 +1499,8 @@ $('revNinguna').addEventListener('click', () => { if (revision) { revision.elegi
 $('revDetectadas').addEventListener('click', () => { if (revision) { revision.elegidas = new Set(revision.paginas.filter(p => !p.motivo).map(p => p.url)); dibujarRevision(); } });
 $('revCerrar').addEventListener('click', () => { cerrarRevision(); estado('Esta página es un capítulo.'); });
 $('revBajar').addEventListener('click', bajarRevision);
+$('revManoArmar').addEventListener('click', armarRevisionAMano);
+for (const id of ['revManoCarpeta', 'revManoTotal', 'revManoDesde', 'revManoHasta']) $(id).addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); armarRevisionAMano(); } });
 $('cancelar').addEventListener('click', () => mr.cancelar());
 $('reintentar').addEventListener('click', () => mr.reintentar());
 $('limpiar').addEventListener('click', () => mr.limpiar());
@@ -1495,12 +1524,24 @@ $('guardarSagas').addEventListener('click', guardarSagas);
 $('ajSufijo').addEventListener('change', () => mr.guardarConfig({ sufijoIncompleto: $('ajSufijo').checked }));
 $('ajEspacio').addEventListener('change', async () => { const c = await mr.guardarConfig({ espacioMinimo: $('ajEspacio').value }); $('ajEspacio').value = c.espacioMinimo; });
 $('ajustes').addEventListener('toggle', () => { if ($('ajustes').open) verCrudo(); });
-$('ajBorrarCrudo').addEventListener('click', async () => {
+// (fase 2) Si hay crudo de capítulos incompletos, antes de borrar se pregunta si también ese: cuántos son, cuánto ocupa,
+// y que al reintentarlos se vuelven a pedir todas sus páginas. El de un capítulo en la cola no se borra nunca.
+async function borrarElCrudo(incompletos) {
+  $('ajCrudoPregunta').hidden = true;
   try {
-    const r = await mr.crudo.borrar();
+    const r = await mr.crudo.borrar(incompletos);
     verCrudo(r.borrados ? `Borré el de ${plural(r.borrados, 'capítulo', 'capítulos')} (${r.liberado}).` : 'No había nada para borrar.');
   } catch (e) { verCrudo('⚠️ ' + e.message); }
+}
+$('ajBorrarCrudo').addEventListener('click', () => {
+  const c = crudoVisto;
+  if (!c || !c.incompletos) return borrarElCrudo(false);
+  $('ajCrudoPreguntaTexto').textContent = `${plural(c.incompletos, 'capítulo incompleto tiene', 'capítulos incompletos tienen')} ${c.incompletosTexto} de crudo. ¿Lo borro también? Si después los reintentás, se vuelven a pedir todas sus páginas.`;
+  $('ajCrudoPregunta').hidden = false;
 });
+$('ajCrudoTambien').addEventListener('click', () => borrarElCrudo(true));
+$('ajCrudoSolo').addEventListener('click', () => borrarElCrudo(false));
+$('ajCrudoNo').addEventListener('click', () => { $('ajCrudoPregunta').hidden = true; });
 $('seguirCola').addEventListener('click', async () => { const r = await mr.seguirCola(false); mostrarPausa(r.pausada ? { texto: r.texto } : null); });
 $('seguirIgual').addEventListener('click', async () => { const r = await mr.seguirCola(true); mostrarPausa(r.pausada ? { texto: r.texto } : null); });
 mr.alPausar(mostrarPausa);

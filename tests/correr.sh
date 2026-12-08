@@ -38,6 +38,9 @@ fi
 if [ -f "$DIR/ajustes.js" ]; then           # desde la 2.11
 echo "== Ajustes: ritmo, esperas, carpeta";  node tests/test_ajustes.js   "$DIR"
 fi
+if grep -q "function completarPaginas(" "$DIR/content.js"; then    # desde la 2.11.6
+echo "== Lectores de una página por vez";   node tests/test_paginas.js   "$DIR"
+fi
 if [ -f "$DIR/sitios.js" ]; then
 echo "== Sitios de manga y cómics";         node tests/test_sitios.js    "$DIR"
 fi

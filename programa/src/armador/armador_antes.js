@@ -3,7 +3,8 @@
 window.chrome = {
   runtime: {
     sendMessage: (m) => {
-      try { if (m && m.action === 'progress') window.mrArmador.progreso({ jobId: m.jobId, done: m.done, total: m.total }); } catch {}
+      // (fase 2: `espera`, los segundos que va a esperar porque el sitio lo pidió para una imagen; ese aviso no trae avance)
+      try { if (m && m.action === 'progress') window.mrArmador.progreso({ jobId: m.jobId, done: m.done, total: m.total, espera: m.espera || 0 }); } catch {}
       return Promise.resolve();
     },
   },

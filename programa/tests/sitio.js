@@ -39,8 +39,11 @@
 //                                           orden quedaron); la 3.ª y la 6.ª no cargan en la página (404, solo a
 //                                           la página: el armador las recibe bien) mientras np.noCarga
 //                       diez (10), roto (6) salen siempre bien
+//   /lec/<caso>/…       (0.12.0, fase 2) lectores de una página por vez y las imágenes que fallan: los de las pruebas
+//                       de la extensión, de tests/fixtures/lectores.js (ahí dice qué hace cada caso)
 const http = require('http'), fs = require('fs'), path = require('path'), zlib = require('zlib');
 const FIXTURES = path.join(__dirname, '..', '..', 'tests', 'fixtures');
+const lectores = require(path.join(FIXTURES, 'lectores'));         // (fase 2) /lec/: ver tests/fixtures/lectores.js
 const JPG = fs.readFileSync(path.join(FIXTURES, 'pagina.jpg'));     // 420×640
 // El mismo JPG con un comentario adentro (un segmento COM después del de JFIF): sigue siendo la misma imagen, y
 // se distingue por sus bytes
@@ -378,7 +381,11 @@ function iniciar({ tapas = false, galeria = false, catalogo = null } = {}) {
   // buscando las páginas.
   const lento = { pagina: false, armador: false, paginas: false };
   const retener = (cuando, seguir) => { const fin = Date.now() + 30000; const mirar = () => (cuando() && Date.now() < fin ? setTimeout(mirar, 50) : seguir()); mirar(); };
+  // (0.12.0, fase 2) Los lectores de una página por vez y las imágenes que fallan: los mismos de las pruebas de la
+  // extensión (tests/fixtures/lectores.js), en /lec/. `lectores.pedidos` cuenta los pedidos de cada imagen.
+  const estadoLectores = lectores.nuevoEstado();
   const srv = http.createServer((req, res) => {
+    if (lectores.atender(req, res, estadoLectores)) return;
     const [u, consulta = ''] = req.url.split('?');
     const enviar = (tipo, cuerpo, estado = 200, cabeceras = {}) => { res.writeHead(estado, { 'Content-Type': tipo, 'Cache-Control': 'no-store', ...cabeceras }); res.end(cuerpo); };
     // (0.10.4) Un capítulo lento, para cancelarlo y reintentarlo en el medio, y uno con las imágenes que se pueden cachear
@@ -627,7 +634,7 @@ function iniciar({ tapas = false, galeria = false, catalogo = null } = {}) {
     enviar('text/plain', 'no', 404);
   });
   return new Promise((resolve) => srv.listen(0, '127.0.0.1', () => resolve({
-    url: `http://127.0.0.1:${srv.address().port}`, pedidos, lento, ocultos, np,
+    url: `http://127.0.0.1:${srv.address().port}`, pedidos, lento, ocultos, np, lectores: estadoLectores,
     // (closeAllConnections: una conexión que el navegador dejó abierta sin usar haría esperar para siempre)
     cerrar: () => new Promise(r => { srv.close(r); srv.closeAllConnections(); }),
   })));

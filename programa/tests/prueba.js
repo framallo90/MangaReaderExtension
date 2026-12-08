@@ -30,7 +30,9 @@ module.exports = async function probar(api) {
   const temporales = [tmp];                           // carpetas a borrar al terminar
   const lista = (r, tipo) => r.listas.find(l => l.tipo === tipo);
   const ls = (rel) => { try { return fs.readdirSync(path.join(tmp, rel)).sort().join(' | '); } catch { return '(no existe)'; } };
-  const estados = (cola) => cola.map(t => `${t.nombre || t.texto}: ${t.estado}${t.detalle ? ' (' + t.detalle + ')' : ''}`).join(' ; ');
+  // (fase 2: la dirección del sitio de prueba, que cambia de puerto en cada corrida, se escribe "S": el motivo de un
+  // capítulo que agotó los reintentos de una imagen dice cuál fue)
+  const estados = (cola) => cola.map(t => `${t.nombre || t.texto}: ${t.estado}${t.detalle ? ' (' + t.detalle + ')' : ''}`).join(' ; ').split(S).join('S');
   console.log(`== Programa · núcleo de ${api.nucleo.version}`);
 
   try {
@@ -182,7 +184,7 @@ module.exports = async function probar(api) {
     // (primero el que no existe: después del 503 el sitio queda frenado un minuto y el otro esperaría)
     api.encolar([{ url: S + '/leer/alfa-9/', texto: 'No existe', numero: 9 }, { url: S + '/leer/inestable-1/', texto: 'Capítulo 1', numero: 1 }], { carpeta: tmp, serie: 'Inestable', formatos: soloPdf });
     eq('un capítulo que no existe y otro al que no le baja una página (responde 503): el armador corta y no guarda nada a medias', estados(await api.colaVacia()) + ' · ' + ls('Inestable'),
-      'No existe: falló (La página respondió HTTP 404) ; Inestable/Inestable 0001: incompleto (no guardé nada, para no dejarlo a medias · el sitio pidió esperar (HTTP 503)) · (no existe)');
+      'No existe: falló (La página respondió HTTP 404) ; Inestable/Inestable 0001: incompleto (no guardé nada, para no dejarlo a medias · el sitio pidió esperar (HTTP 503) con S/img/inestable/1/3.jpg) · (no existe)');
     // Que el capítulo quede incompleto no alcanza: hay que ver que el armador esperó de verdad.
     // Son 6 pedidos de esa imagen (el primero, 3 después de esperar 2, 4 y 8 s, y 2 reintentos
     // comunes a los 0,7 y 1,4 s): entre el primero y el último pasan más de 16 segundos.
@@ -791,11 +793,13 @@ module.exports = async function probar(api) {
       api.encolar([{ url: `${S}/leer/ocupado-3/`, texto: 'Capítulo 3', numero: 3 }], { ...enProxy, serie: 'Corte' });
       const corte = estados(await api.colaVacia()), inyectados = proxy.pedidos.slice(antes6).filter(p => p.inyectado);
       eq('corte desde el 6.º pedido (503): el capítulo queda incompleto, con el motivo, y no queda ningún archivo a medias',
-        `${corte} · ${ls('Corte')}`, 'Corte/Corte 0003: incompleto (no guardé nada, para no dejarlo a medias · el sitio pidió esperar (HTTP 503)) · (no existe)');
+        `${corte} · ${ls('Corte')}`, 'Corte/Corte 0003: incompleto (no guardé nada, para no dejarlo a medias · el sitio pidió esperar (HTTP 503) con S/img/ocupado/3/3.jpg) · (no existe)');
       eq('  el proxy contestó 503 desde el 6.º pedido del capítulo, y los 5 primeros pasaron', `${proxy.pedidos.slice(antes6).filter(p => !p.inyectado).length >= 5} · ${inyectados.length > 0} · ${inyectados.every(p => p.codigo === 503)}`, 'true · true · true');
       api.olvidarEsperas();
       api.limpiar();
 
+      // (Fase 2) Desde la fase 2 esas imágenes ya no cortan el capítulo: van a la lista y el armador las vuelve a pedir (a él
+      // el proxy no le contesta 503), así que sale entero; el sitio queda frenado igual.
       // El sitio contesta 503 a imágenes que carga la página misma (no el armador): una imagen rota no
       // dice por qué, pero el programa lo ve en la respuesta, y el capítulo no se guarda a medias.
       // (Lo encontró la corrida real a través del proxy el 24-11-2026: se guardaban 3 páginas de 17 como "listo".)
@@ -803,9 +807,9 @@ module.exports = async function probar(api) {
       const antesImg = ls('Proxy');
       api.encolar([cap(1)], enProxy);
       const enPagina = estados(await api.colaVacia());
-      eq('el sitio contesta 503 a dos imágenes que carga la página (no el armador): incompleto, con el motivo, sin archivo nuevo, y el sitio frenado lo que pidió',
+      eq('el sitio contesta 503 a dos imágenes que carga la página (no el armador): el armador las vuelve a pedir y el capítulo sale entero (fase 2: antes no se guardaba), y el sitio queda frenado lo que pidió',
         `${enPagina} · ${ls('Proxy') === antesImg} · freno ${api.esperaDe(S) > 0 && api.esperaDe(S) <= 1000 ? 'de 1 s o menos' : api.esperaDe(S) + ' ms'}`,
-        'Proxy/Proxy 0001: incompleto (no guardé nada, para no dejarlo a medias · el sitio pidió esperar (HTTP 503)) · true · freno de 1 s o menos');
+        'Proxy/Proxy 0001: listo (6 páginas) · false · freno de 1 s o menos');
       await dormir(1100);
       api.reintentar();
       eq('  con el sitio libre, Reintentar lo baja entero', estados(await api.colaVacia()), 'Proxy/Proxy 0001: listo (6 páginas)');
@@ -883,7 +887,7 @@ module.exports = async function probar(api) {
       api.encolar([{ url: `${S}/leer/cache-2/`, texto: 'Capítulo 2', numero: 2 }], { ...enProxy, serie: 'Cache' });
       const cache2 = estados(await api.colaVacia());
       eq('  y así el proxy corta al armador: 503 en cada pedido del armador por la 3.ª imagen (la página la había bajado bien) → incompleto, con el motivo, sin ningún archivo',
-        `${cache2} · ${ls('Cache')}`, 'Cache/Cache 0002: incompleto (no guardé nada, para no dejarlo a medias · el sitio pidió esperar (HTTP 503)) · Cache 0001.pdf');
+        `${cache2} · ${ls('Cache')}`, 'Cache/Cache 0002: incompleto (no guardé nada, para no dejarlo a medias · el sitio pidió esperar (HTTP 503) con S/img/cache/2/3.jpg) · Cache 0001.pdf');
       proxy.fijarReglas([]);
       await dormir(1100);
       api.reintentar();
@@ -1350,9 +1354,9 @@ module.exports = async function probar(api) {
       sitio.np.html = false;
       antes = foto();
       api.reintentar();
-      eq('el sitio contesta 200 con una página de error en lugar de la 4.ª: el CBZ no pasa la verificación, eso no queda en el crudo, y al reintentar se pide de nuevo',
+      eq('el sitio contesta 200 con una página de error en lugar de la 4.ª: el armador no la toma por página (fase 2; antes entraba y el CBZ no pasaba la verificación), eso no queda en el crudo, y al reintentar se pide de nuevo',
         `${html1} · ${crudoHtml} · ${estados(await api.colaVacia())} · pedidas de nuevo: ${pedidasDesde(antes, 'hueco', 5, 6)} · ${ls('Html')} · ${cbzEn('Html/Html 0005.cbz')}`,
-        'Html/Html 0005 (incompleto): incompleto (6 páginas · la verificación falló: Html 0005.cbz: la entrada 004.jpg no es una imagen) · 5 en el crudo, incompleto · ' +
+        'Html/Html 0005 (incompleto): incompleto (5 páginas · no bajó la página 4) · 5 en el crudo, incompleto · ' +
         'Html/Html 0005: listo (6 páginas · 5 ya estaban bajadas) · pedidas de nuevo: 4 · Html 0005.cbz · 6 páginas');
       api.limpiar();
       const conError = crudoDe('Html', 6);
@@ -1370,6 +1374,110 @@ module.exports = async function probar(api) {
       sitio.np.largo = Infinity;
       for (const s of ['hueco', 'cable', 'diez', 'largo', 'roto', 'crudo', 'mezcla', 'carga', 'cruce', 'html']) api.quitarDelRegistro(s);
       for (const d of ['Hueco', 'Cable', 'Diez', 'Largo', 'Roto', 'Crudo', 'Mezcla', 'Carga', 'Cruce', 'Html']) fs.rmSync(path.join(tmp, d), { recursive: true, force: true });
+    }
+
+    // ── (0.12.0, fase 2) Encontrar las páginas ──
+    // Los lectores de una página por vez y las imágenes que fallan: los casos de tests/fixtures/lectores.js (los
+    // mismos de las pruebas de la extensión en el navegador), en /lec/ del sitio de prueba. Por la cola del programa,
+    // por "Revisar páginas" (el hueco y "Cargar a mano") y por "Borrar el crudo" con el de los incompletos.
+    console.log('\n── Encontrar las páginas (fase 2)');
+    {
+      const L = sitio.lectores;
+      const lec = (caso, n, extra = '') => ({ url: `${S}/lec/${caso}/${n}${extra}`, texto: `Capítulo ${n}`, numero: n });
+      const soloCbz = { pdf: false, cbz: true, imgs: false };
+      const opc = (serie, formatos = soloCbz, mas = {}) => ({ carpeta: tmp, serie, formatos, ...mas });
+      // Las páginas de un CBZ por la marca que lleva cada imagen adentro ("MR-<caso>-<k>"): "1 2 3 …"
+      const marcas = (rel) => { try { return integridad.imagenesDeZip(fs.readFileSync(path.join(tmp, ...rel.split('/')))).map(x => (x.datos.toString('latin1').match(/MR-\w+-(\d+)/) || [, '?'])[1]).join(' '); } catch { return '(no está)'; } };
+      const seq = (n) => Array.from({ length: n }, (_, i) => i + 1).join(' ');
+      const sinSitio = (t) => String(t).split(S).join('S');
+      const urlAntes = await en(`document.querySelector('#url').value`), serieAntes = await en(`document.querySelector('#serie').value`);
+      const series = new Set();
+      const bajar1 = async (item, serie, formatos, mas) => { series.add(serie); api.encolar([item], opc(serie, formatos, mas)); const r = estados(await api.colaVacia()); api.limpiar(); return sinSitio(r); };
+
+      // 1. Un lector de una página por vez, el molde, la lista de la página y el listado de una carpeta
+      eq('un lector de una página por vez que dice "1 / 18" y tiene "Siguiente": el programa lo recorre y el capítulo sale con las 18, en orden',
+        `${await bajar1(lec('uno', 2), 'LecUno')} · ${marcas('LecUno/LecUno 0002.cbz')}`, `LecUno/LecUno 0002: listo (18 páginas) · ${seq(18)}`);
+      eq('dos páginas a la vista con ceros adelante y "Página 1 de 12": la secuencia del molde, verificada con un pedido de verdad (la sesión de las páginas, con "Accept: image/*") antes de armar',
+        `${await bajar1(lec('ceros', 3), 'LecCeros')} · ${marcas('LecCeros/LecCeros 0003.cbz')} · la última, pedida ${L.armador['/lec/img/ceros/3/012.jpg'] || 0} veces (la verificación y el armador)`,
+        `LecCeros/LecCeros 0003: listo (12 páginas) · ${seq(12)} · la última, pedida 2 veces (la verificación y el armador)`);
+      eq('una página a la vista, "1 / 10" y la lista entera en un <script>: salen las 10',
+        `${await bajar1(lec('json', 2), 'LecJson')} · ${marcas('LecJson/LecJson 0002.cbz')}`, `LecJson/LecJson 0002: listo (10 páginas) · ${seq(10)}`);
+      eq('una imagen suelta (…/01.jpg): el listado de su carpeta da las 8, en orden',
+        `${await bajar1(lec('carpeta', 3, '/01.jpg'), 'LecCarpeta')} · ${marcas('LecCarpeta/LecCarpeta 0003.cbz')}`, `LecCarpeta/LecCarpeta 0003: listo (8 páginas) · ${seq(8)}`);
+
+      // 2. Lo que falla en las imágenes
+      eq('la 3.ª responde 503 (Retry-After: 1) a la página y dos veces más al armador, y después sirve: ya no corta el capítulo; el armador la vuelve a pedir y sale entero',
+        `${await bajar1(lec('espera', 2), 'LecEspera')} · ${marcas('LecEspera/LecEspera 0002.cbz')} · la 3 se pidió ${L.pedidos['/lec/img/espera/2/3.jpg'] || 0} veces (${L.armador['/lec/img/espera/2/3.jpg'] || 0} el armador)`,
+        `LecEspera/LecEspera 0002: listo (6 páginas) · ${seq(6)} · la 3 se pidió 4 veces (3 el armador)`);
+      eq('  si responde 503 siempre: se agotan sus reintentos y el capítulo queda incompleto, diciendo qué imagen fue (no un genérico)',
+        await bajar1(lec('agota', 2), 'LecAgota'),
+        'LecAgota/LecAgota 0002: incompleto (no guardé nada, para no dejarlo a medias · el sitio pidió esperar (HTTP 503) con S/lec/img/agota/2/3.jpg)');
+      const cortadaImgs = { pdf: false, cbz: true, imgs: true };
+      eq('una página que el sitio sirve cortada (un JPEG sin su final): se vuelve a pedir, llega igual, y va igual, dicho',
+        `${await bajar1(lec('cortada', 2), 'LecCortada', cortadaImgs)} · ${marcas('LecCortada/LecCortada 0002.cbz')} · el armador la pidió ${L.armador['/lec/img/cortada/2/4.jpg'] || 0} veces`,
+        `LecCortada/LecCortada 0002: listo (6 páginas · la página 4 llega cortada del sitio (la guardé igual)) · ${seq(6)} · el armador la pidió 2 veces`);
+      {
+        const reg = api.registro().find(r => r.clave === 'leccortada' && r.numero === 2);
+        const carpetaImgs = path.join(tmp, 'LecCortada', 'LecCortada 0002');
+        const con = await integridad.revisar(carpetaImgs, 6, (reg?.archivos?.imgs?.cortadas) || []), sin = await integridad.revisar(carpetaImgs, 6);
+        eq('  el registro la anota como "cortada en el sitio" en cada archivo; la carpeta de imágenes, revisada con eso, está bien; sin eso, la daría por rota (la recomendación 3)',
+          `cbz: ${JSON.stringify(reg?.archivos?.cbz?.cortadas)} · imgs: ${JSON.stringify(reg?.archivos?.imgs?.cortadas)} · ${con.estado} · sin el registro: ${sin.estado} (${sin.detalle})`,
+          'cbz: [4] · imgs: [4] · bien · sin el registro: roto (la página 4 está cortada)');
+        eq('  y saltear la da por bajada (no la vuelve a bajar)', await bajar1(lec('cortada', 2), 'LecCortada', cortadaImgs, { saltear: true }), 'LecCortada/LecCortada 0002: ya estaba (ya está en la carpeta)');
+      }
+      eq('una página de error que el sitio le manda al armador con 200: no entra (se reintenta y falta), y el capítulo queda incompleto',
+        `${await bajar1(lec('error', 2), 'LecError')} · ${marcas('LecError/LecError 0002 (incompleto).cbz')}`,
+        'LecError/LecError 0002 (incompleto): incompleto (5 páginas · no bajó la página 5) · 1 2 3 4 6');
+      eq('un lector que dice 18 y tiene 12: el capítulo queda incompleto, y se dice el hueco',
+        `${await bajar1(lec('corto', 2), 'LecCorto')} · ${marcas('LecCorto/LecCorto 0002 (incompleto).cbz')}`,
+        `LecCorto/LecCorto 0002 (incompleto): incompleto (12 páginas · el lector dice 18 y encontré 12) · ${seq(12)}`);
+
+      // 3. "Revisar páginas": el hueco, y "Cargar a mano"
+      await en(`document.querySelector('#url').value = ${JSON.stringify(S + '/lec/corto/3')}; document.querySelector('#analizar').click()`);
+      await hasta(`!document.querySelector('#capitulo').hidden && /Corto/.test(document.querySelector('#capNombre').textContent)`, 'el lector de una página por vez, como capítulo');
+      await en(`document.querySelector('#capRevisar').click()`);
+      await hasta(`document.querySelectorAll('#revLista .pag').length === 12`, 'las 12 páginas para revisar', 90000);
+      eq('"Revisar páginas" en un lector que dice 18 y tiene 12: dice el hueco y de dónde salieron las que no se veían',
+        await en(`document.querySelector('#revCuenta').textContent`), '12 de 12 imágenes · el lector dice 18 y encontré 12 · salieron de el lector, recorrido página por página');
+      const antesMano = Object.keys(L.armador).filter(u => u.startsWith('/lec/img/uno/4/')).length;
+      await en(`(() => { document.querySelector('#revMano').open = true; const v = (id, x) => { const e = document.querySelector('#' + id); e.value = x; e.dispatchEvent(new Event('input')); };
+        v('revManoCarpeta', ${JSON.stringify(S + '/lec/img/uno/4/1.jpg')}); v('revManoTotal', '18'); document.querySelector('#revManoArmar').click(); })()`);
+      await hasta(`document.querySelectorAll('#revLista .pag').length === 18`, 'la lista cargada a mano');
+      eq('  "Cargar a mano" con la dirección de una página y el total: arma la lista para revisar, sin bajar nada todavía',
+        `${await en(`document.querySelector('#revCuenta').textContent + ' · ' + document.querySelector('#revBajar').textContent + ' · ' + document.querySelector('#revManoMsg').textContent`)} · pedidos: ${Object.keys(L.armador).filter(u => u.startsWith('/lec/img/uno/4/')).length - antesMano}`,
+        '18 de 18 imágenes · salieron de la secuencia cargada a mano · Descargar 18 páginas · Armé 18 páginas: 1.jpg … 18.jpg. Revisalas antes de descargar. · pedidos: 0');
+      series.add('LecMano');
+      await en(`(() => { const s = document.querySelector('#serie'); s.value = 'LecMano'; s.dispatchEvent(new Event('input')); document.querySelector('#revBajar').click(); })()`);
+      await hasta(`document.querySelector('#revision').hidden`, 'la revisión cerrada');
+      // (desde la interfaz baja en el formato que está tildado ahí: PDF)
+      eq('  y "Descargar" baja esas 18', `${sinSitio(estados(await api.colaVacia()))} · ${ls('LecMano')} · ${pdfPages(path.join(tmp, 'LecMano', 'LecMano 0003.pdf'))}`,
+        'LecMano/LecMano 0003: listo (18 páginas) · LecMano 0003.pdf · 18 × 420x640');
+      api.limpiar();
+      await en(`(() => { const s = document.querySelector('#serie'); s.value = ''; s.dispatchEvent(new Event('input')); })()`);
+
+      // 4. "Borrar el crudo": el de los capítulos incompletos (LecError y LecCorto lo tienen) se borra solo si se confirma
+      await en(`document.querySelector('#ajustes').open = true; document.querySelector('#ajustes').dispatchEvent(new Event('toggle'))`);
+      await hasta(`/capítulo/.test(document.querySelector('#ajCrudo').textContent)`, 'el crudo en Ajustes');
+      await en(`document.querySelector('#ajBorrarCrudo').click()`);
+      await hasta(`!document.querySelector('#ajCrudoPregunta').hidden`, 'la pregunta por el crudo de los incompletos');
+      eq('"Borrar el crudo" con crudo de capítulos incompletos: pregunta, diciendo cuántos son y cuánto ocupan',
+        (await en(`document.querySelector('#ajCrudoPreguntaTexto').textContent`)).replace(/[\d,.]+ (?:KB|MB|GB)/, 'N MB'),
+        '2 capítulos incompletos tienen N MB de crudo. ¿Lo borro también? Si después los reintentás, se vuelven a pedir todas sus páginas.');
+      await en(`document.querySelector('#ajCrudoTambien').click()`);
+      await hasta(`/Borré/.test(document.querySelector('#ajCrudoMsg').textContent)`, 'el crudo borrado');
+      // (son 3: los 2 incompletos y el de LecAgota, que quedó cortado sin ningún archivo: ese se borra siempre)
+      eq('  "Borrar también ese": se va también el de los incompletos', `${await en(`document.querySelector('#ajCrudoMsg').textContent.replace(/\\(.*\\)/, '(N)') + ' · ' + document.querySelector('#ajCrudo').textContent`)}`,
+        'Borré el de 3 capítulos (N). · vacío');
+      await en(`document.querySelector('#ajustes').open = false`);
+
+      // (estas series no quedan para las pruebas que siguen)
+      for (const s of series) { api.quitarDelRegistro(s.toLowerCase()); fs.rmSync(path.join(tmp, s), { recursive: true, force: true }); }
+      // (la interfaz queda como estaba: la página analizada y la serie de antes; la sección de la galería, que sigue, parte de ahí)
+      await en(`(() => { const s = document.querySelector('#serie'); s.value = ${JSON.stringify(serieAntes)}; s.dispatchEvent(new Event('input')); })()`);
+      if (urlAntes) {
+        await en(`document.querySelector('#url').value = ${JSON.stringify(urlAntes)}; document.querySelector('#analizar').click()`);
+        await hasta(`!/Analizando/.test(document.querySelector('#estado').textContent)`, 'la página de antes, analizada de nuevo', 60000);
+      }
     }
 
     // ── (0.11.0) La galería del sitio ──

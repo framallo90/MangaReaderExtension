@@ -25,7 +25,8 @@ const MARCOS = (MANIFEST.content_scripts[0].all_frames === true);
 // puede ser una función, para que cambie de una vez a la otra. Desde la 2.11.4 cada marco dice
 // además sus páginas y cuáles cargaron: [frameId, candidatas, urls, cargadas]
 // guardado: lo que hay en chrome.storage.local al empezar
-function setup({ build, results = {}, invalidName = false, onTabMessage, marcos = [[0, 0]], guardado = {} } = {}) {
+// rapido (2.11.6): el reloj del service worker (Date.now) también corre 500 veces más rápido, como sus esperas
+function setup({ build, results = {}, invalidName = false, onTabMessage, marcos = [[0, 0]], guardado = {}, rapido = false } = {}) {
   const onChanged = ev(); let nextId = 1, jobN = 0, offscreen = 0;
   const items = {}, log = [], revoked = [], tabLog = [], t = { closed: 0, onRemove: null, insignias: [], colores: [], avisos: [], avisosCerrados: [], mostradas: [], abiertas: [] };
   // chrome.storage.local de mentira. Cada lectura y cada escritura tardan un instante, como las
@@ -108,6 +109,10 @@ function setup({ build, results = {}, invalidName = false, onTabMessage, marcos 
   const ctx = { chrome, console, clearTimeout, setInterval, clearInterval, URL, URLSearchParams,
     importScripts: (...fs_) => { for (const f of fs_) vm.runInContext(fs.readFileSync(path.join(process.argv[2], f), 'utf8'), ctx); },
     setTimeout: (f, ms) => setTimeout(f, Math.ceil((ms || 0) / 500)), crypto: { randomUUID: () => 'job-' + (++jobN) } };
+  if (rapido) {
+    const inicio = Date.now();
+    ctx.Date = Object.assign(function (...a) { return new Date(...a); }, { now: () => inicio + (Date.now() - inicio) * 500, parse: Date.parse, UTC: Date.UTC });
+  }
   vm.createContext(ctx);
   // (imagenesEnEspera: lo que anotó de las imágenes que pidieron esperar, desde la 2.11.4)
   vm.runInContext(src + '\n;Object.assign(globalThis, { blobs, jobs, workers, owners, imagenesEnEspera: typeof imagenesEnEspera === "undefined" ? null : imagenesEnEspera });', ctx);
@@ -182,6 +187,35 @@ const brief = (r) => `páginas=${r.pages} fallidas=[${r.failed}] archivos=[${r.f
     eq('  y si el armador corta el capítulo, no se descarga nada y el motivo llega entero', `${e} · descargas: ${t.log.length}`, 'HTTP 503: el sitio pidió esperar · descargas: 0');
     const sin = await setup({ build: { ok: true, pages: 2, failed: [], files: FILES.slice(0, 1) } }).ctx.runBuild({ ...REQ, formats: { pdf: true } }, SENDER);
     eq('  sin nada que esperar, esperar=0', sin.esperar, 0);
+  }
+  // (2.11.6) Lo incompleto se guarda con " (incompleto)" en el nombre, y lo nuevo que informa el armador vuelve
+  // entero a quien guarda. (FORZAR=1: también contra una versión anterior, para ver qué no andaba.)
+  if (process.env.FORZAR || /SUFIJO_INCOMPLETO/.test(src)) {
+    const nombres = async (build, req = {}) => {
+      const t = setup({ build });
+      const r = await t.ctx.runBuild({ ...REQ, formats: { pdf: true, imgs: true }, ...req }, SENDER);
+      return `${t.log.join(' | ')} · incompleto=${r.incompleto}`;
+    };
+    eq('un capítulo al que le faltó una página se guarda con " (incompleto)" en el nombre: el PDF y la carpeta de las imágenes (2.11.6)',
+      await nombres({ ok: true, pages: 1, failed: [2], files: [FILES[0], FILES[2]] }), 'MangaReader/S/S 0001 (incompleto).pdf | MangaReader/S/S 0001 (incompleto)/pagina_001.jpg · incompleto=true');
+    eq('  también si quien guarda ya sabe que faltan (el lector dice más páginas que las que se encontraron)',
+      await nombres({ ok: true, pages: 2, failed: [], files: [FILES[0]] }, { incompleto: true, formats: { pdf: true } }), 'MangaReader/S/S 0001 (incompleto).pdf · incompleto=true');
+    eq('  o si un archivo no pasó la verificación al releerlo',
+      await nombres({ ok: true, pages: 2, failed: [], files: [FILES[0]], incompleto: true, verificacion: [{ kind: 'pdf', error: 'x' }] }, { formats: { pdf: true } }), 'MangaReader/S/S 0001 (incompleto).pdf · incompleto=true');
+    eq('  entero, sin sufijo', await nombres({ ok: true, pages: 2, failed: [], files: [FILES[0]] }, { formats: { pdf: true } }), 'MangaReader/S/S 0001.pdf · incompleto=false');
+    const r = await setup({ build: { ok: true, pages: 2, failed: [], files: [FILES[0]], cortadas: [2], verificacion: [], esperar: { status: 503, retryAfter: '', url: 'https://s.com/3.jpg' } } })
+      .ctx.runBuild({ ...REQ, formats: { pdf: true } }, SENDER);
+    eq('  lo que informa el armador vuelve a quien guarda: las páginas cortadas en el sitio, la verificación y la imagen que agotó sus reintentos',
+      `cortadas=${r.cortadas} · verificación=${JSON.stringify(r.verificacion)} · imagen=${r.esperarUrl}`, 'cortadas=2 · verificación=[] · imagen=https://s.com/3.jpg');
+    // Pedir unas imágenes de verdad, para verificar una secuencia armada: por el mismo camino que el guardado
+    let visto = null;
+    const t = setup({ build: (m) => { visto = m; return { ok: true, r: [{ url: m.urls[0], tipo: 'jpg', firma: '10-a' }] }; } });
+    // (una versión que no entiende el pedido no contesta: se espera un rato y sigue)
+    const conTope = (p) => Promise.race([p, wait(500).then(() => 'sin respuesta')]);
+    const resp = await conTope(pedido(t, { action: 'traerImagenes', urls: ['https://s.com/1.jpg'] }));
+    eq('pedir unas imágenes de verdad (para verificar una secuencia): va al armador por el mismo camino que el guardado, y vuelve lo que contesta',
+      `${visto && visto.action} · ${JSON.stringify(resp)} · trabajos colgados: ${t.ctx.jobs.size}`, 'traer · {"ok":true,"r":[{"url":"https://s.com/1.jpg","tipo":"jpg","firma":"10-a"}]} · trabajos colgados: 0');
+    eq('  solo direcciones web', JSON.stringify(await conTope(pedido(setup({}), { action: 'traerImagenes', urls: ['javascript:alert(1)'] }))), '{"ok":false,"error":"Direcciones no válidas"}');
   }
   { // Con "Preguntar dónde guardar" la descarga queda esperando: no se da por fallida ni se libera antes de tiempo
     const t = setup({ build: { ok: true, pages: 2, failed: [], files: FILES.slice(0, 1) }, results: { 'blob:pdf': 'hang' } });
@@ -392,7 +426,9 @@ const brief = (r) => `páginas=${r.pages} fallidas=[${r.failed}] archivos=[${r.f
       const alMarco = [];
       let t;
       t = setup({ marcos: marcos || [[0, n, urls, cargadas, extra]], guardado: cola ? { cola } : {}, onTabMessage: async (id, m) => {
-        alMarco.push(m.action);
+        // (2.11.6) Al pedirle que guarde, la lista de las imágenes que el sitio frenó: el armador las vuelve a pedir
+        const corto = (u) => String(u).replace(/^https:\/\/[^/]+\/(?:.*\/)?/, '');
+        alMarco.push(m.action + (m.action === 'autoSave' && (m.reintentar || []).length ? `(${m.reintentar.map(corto).join(' ')})` : ''));
         if (m.action === 'yaGuardado') return { ok: true, guardado: yaGuardado, name: 'S/S 0005' };
         if (m.action === 'autoSave' && enElMarco) return enElMarco(t, id);
         return { ok: true, complete: true, pages: 6, name: 'S/S 0005', lines: [] };
@@ -422,36 +458,43 @@ const brief = (r) => `páginas=${r.pages} fallidas=[${r.failed}] archivos=[${r.f
     };
     const como = (x) => `${x.r} · frena ${x.frena} · al marco: ${x.marco}`;
 
+    // (2.11.6) Una imagen del capítulo que la página no pudo cargar por un 429 o un 503 ya no corta el capítulo
+    // antes de armarlo (como en la 2.11.4 y la 2.11.5): el sitio queda frenado igual, y la imagen va en el pedido
+    // de guardar ("autoSave(3.jpg)") para que el armador la vuelva a pedir con el freno del sitio. Qué imagen
+    // cuenta sigue siendo la misma regla.
     let x = await capitulo({ imagenes: [[`${C}3.jpg`, 503, '6']] });
-    eq('una página del capítulo (la 3) responde 503 con Retry-After: 6 al cargarla la página: no se le pide al marco que guarde, el sitio queda frenado 6 s y el capítulo falla con el motivo',
-      como(x), 'HTTP 503: el sitio pidió esperar · frena 6 s · al marco: yaGuardado');
+    eq('una página del capítulo (la 3) responde 503 con Retry-After: 6 al cargarla la página: el sitio queda frenado 6 s y se le pide al marco que guarde, con la 3 para volver a pedirla (2.11.6: antes no se guardaba)',
+      como(x), 'guardado (6 páginas) · frena 6 s · al marco: autoSave(3.jpg)');
     eq('  mientras el capítulo estuvo abierto webRequest escuchaba la página y sus imágenes; al cerrarlo se dejó de escuchar y no quedó nada anotado',
       `${x.tipos} · oyentes después: ${x.despues} · anotadas: ${x.anotadas}`, 'main_frame+image · oyentes después: 0 · anotadas: 0');
     eq('  sin Retry-After, un minuto; con 429, lo mismo',
-      `${(await capitulo({ imagenes: [[`${C}2.jpg`, 503]] })).frena} | ${como(await capitulo({ imagenes: [[`${C}4.jpg`, 429]] }))}`, '60 s | HTTP 429: el sitio pidió esperar · frena 60 s · al marco: yaGuardado');
-    eq('una imagen de otra carpeta (un banner) responde 503: no corta ni frena, y el capítulo se guarda entero',
+      `${(await capitulo({ imagenes: [[`${C}2.jpg`, 503]] })).frena} | ${como(await capitulo({ imagenes: [[`${C}4.jpg`, 429]] }))}`, '60 s | guardado (6 páginas) · frena 60 s · al marco: autoSave(4.jpg)');
+    eq('una imagen de otra carpeta (un banner) responde 503: no frena ni se vuelve a pedir, y el capítulo se guarda entero',
       como(await capitulo({ imagenes: [[BANNER, 503, '6']] })), 'guardado (6 páginas) · frena nada · al marco: autoSave');
     const COLA = { id: 'q1', fecha: 1, serie: 'S', formatos: { pdf: true }, sitio: 's.com', origen: 'https://s.com/serie', plantilla: '', items: [{ url: CHAP.url, numero: 5, titulo: '', volumen: '', estado: 'pendiente', error: '' }] };
     x = await capitulo({ imagenes: [[`${C}3.jpg`, 503, '6']], yaGuardado: true, cola: COLA });
-    eq('si el capítulo ya estaba guardado sigue siendo "ya estaba" (sin pedirle que guarde), el sitio igual queda frenado y en la cola queda listo',
-      `${como(x)} · cola: ${x.cola.items.map(i => `${i.numero} ${i.estado}`).join(', ')}`, 'ya estaba (S/S 0005) · frena 6 s · al marco: yaGuardado · cola: 5 listo');
-    eq('  sin "Saltear los que ya guardé" no se pregunta: el capítulo falla igual (se quería bajar de nuevo)',
-      como(await capitulo({ imagenes: [[`${C}3.jpg`, 503, '6']], yaGuardado: true, saltear: false })), 'HTTP 503: el sitio pidió esperar · frena 6 s · al marco: nada');
+    eq('con un capítulo de la cola: el sitio queda frenado, se guarda con la 3 para volver a pedirla, y en la cola queda listo (ya no hace falta preguntar si ya estaba)',
+      `${como(x)} · cola: ${x.cola.items.map(i => `${i.numero} ${i.estado}`).join(', ')}`, 'guardado (6 páginas) · frena 6 s · al marco: autoSave(3.jpg) · cola: 5 listo');
+    eq('  sin "Saltear los que ya guardé", lo mismo',
+      como(await capitulo({ imagenes: [[`${C}3.jpg`, 503, '6']], yaGuardado: true, saltear: false })), 'guardado (6 páginas) · frena 6 s · al marco: autoSave(3.jpg)');
     eq('la misma imagen que después cargó no cuenta como faltante: si el marco la tiene cargada',
       como(await capitulo({ imagenes: [[`${C}3.jpg`, 503, '6']], cargadas: PAGINAS })), 'guardado (6 páginas) · frena nada · al marco: autoSave');
     eq('  y si la página la volvió a pedir y esta vez respondió bien',
       como(await capitulo({ imagenes: [[`${C}3.jpg`, 503, '6']], despues: [[`${C}3.jpg`, 200]] })), 'guardado (6 páginas) · frena nada · al marco: autoSave');
-    eq('sin ninguna página en el marco, cualquier imagen que pidió esperar cuenta (también un banner)',
-      como(await capitulo({ imagenes: [[BANNER, 503]], urls: [], cargadas: [], n: 0 })), 'HTTP 503: el sitio pidió esperar · frena 60 s · al marco: yaGuardado');
+    eq('sin ninguna página en el marco, cualquier imagen que pidió esperar cuenta (también un banner): frena, y va para volver a pedirla',
+      como(await capitulo({ imagenes: [[BANNER, 503]], urls: [], cargadas: [], n: 0 })), 'guardado (6 páginas) · frena 60 s · al marco: autoSave(banner.jpg)');
     // Una página que se pide recién al guardar (al medir las que no habían cargado): la pregunta la hace
-    // el marco antes de guardar, y el service worker decide con la misma regla
+    // el marco antes de guardar, y el service worker decide con la misma regla. (2.11.6) Contesta cuáles
+    // fueron, y el marco las suma a lo que guarda (acá se simula: guarda las que tenía más esas).
+    let devueltas = '';
     const pregunta = (urls) => async (t, id) => {
       t.responde(id, [`${C}6.jpg`, 503, '9']);
       const r = await pedido(t, { action: 'imagenEnEspera', urls }, { tab: { id }, frameId: 0 });
-      return r.status ? { ok: false, error: `HTTP ${r.status}: el sitio pidió esperar` } : { ok: true, complete: true, pages: urls.length, name: 'S/S 0005', lines: [] };
+      devueltas = (r.urls || []).map(u => u.replace(C, '')).join(' ') || '(ninguna)';
+      return { ok: true, complete: true, pages: urls.length + (r.urls || []).length, name: 'S/S 0005', lines: [] };
     };
-    eq('una página que responde 503 recién al guardar (al medirla): el marco pregunta antes de guardar, no se guarda y el sitio queda frenado lo que pidió',
-      como(await capitulo({ enElMarco: pregunta(PAGINAS.slice(0, 5)) })), 'HTTP 503: el sitio pidió esperar · frena 9 s · al marco: autoSave');
+    eq('una página que responde 503 recién al guardar (al medirla): el marco pregunta antes de guardar, el sitio queda frenado lo que pidió, y le contesta cuál fue para que la vuelva a pedir',
+      `${como(await capitulo({ enElMarco: pregunta(PAGINAS.slice(0, 5)) }))} · le contestó: ${devueltas}`, 'guardado (6 páginas) · frena 9 s · al marco: autoSave · le contestó: 6.jpg');
     // La pregunta solo vale desde la pestaña de un capítulo de un lote. Mientras un lote tiene abierto
     // el suyo (la 50), otra pestaña (la 99) tiene una imagen que responde 503 y pregunta: no frena nada
     {
@@ -476,19 +519,19 @@ const brief = (r) => `páginas=${r.pages} fallidas=[${r.failed}] archivos=[${r.f
       // cuenta 2, así la espera dura las 15 vueltas, y la 15.ª es la que falla.)
       let vueltas = 0;
       const marcos = () => { if (++vueltas === 15) throw new Error('Frame with ID 0 was removed.'); return [[0, 2, PAGINAS, sin3]]; };
-      eq('  si la última cuenta de los marcos falla, vale la anterior: un banner de otra carpeta sigue sin cortar, y la página 3 corta',
+      eq('  si la última cuenta de los marcos falla, vale la anterior: un banner de otra carpeta sigue sin contar, y la página 3 cuenta',
         `${como(await capitulo({ imagenes: [[BANNER, 503]], marcos }))} | ${(vueltas = 0, como(await capitulo({ imagenes: [[`${C}3.jpg`, 503, '6']], marcos })))}`,
-        'guardado (6 páginas) · frena nada · al marco: autoSave | HTTP 503: el sitio pidió esperar · frena 6 s · al marco: yaGuardado');
+        'guardado (6 páginas) · frena nada · al marco: autoSave | guardado (6 páginas) · frena 6 s · al marco: autoSave(3.jpg)');
     }
     const UNA = [1, 2, 3, 4, 5, 6].map(k => `https://s.com/p/${k}/img.jpg`);
-    eq('con un adaptador y una carpeta por página, la página 3 que responde 503 es una de las páginas: corta (no vale "la carpeta de la mayoría")',
-      como(await capitulo({ imagenes: [[UNA[2], 503, '6']], urls: UNA, extra: { adaptado: true } })), 'HTTP 503: el sitio pidió esperar · frena 6 s · al marco: yaGuardado');
-    eq('dos páginas responden 503, la primera pide 10 s y la segunda 30: el sitio queda frenado lo que pidió la que más pidió',
-      como(await capitulo({ imagenes: [[`${C}3.jpg`, 503, '10'], [`${C}5.jpg`, 429, '30']] })), 'HTTP 429: el sitio pidió esperar · frena 30 s · al marco: yaGuardado');
-    eq('la página 3 se redirige a otro servidor, que responde 503: cuenta por la dirección que pidió la página (se sigue el pedido)',
-      como(await capitulo({ imagenes: [[`${C}3.jpg`, 302, null, 77], ['https://cdn.s.com/x/3.jpg?t=abc', 503, '6', 77]], cargadas: sin3 })), 'HTTP 503: el sitio pidió esperar · frena 6 s · al marco: yaGuardado');
+    eq('con un adaptador y una carpeta por página, la página 3 que responde 503 es una de las páginas: cuenta (no vale "la carpeta de la mayoría")',
+      como(await capitulo({ imagenes: [[UNA[2], 503, '6']], urls: UNA, extra: { adaptado: true } })), 'guardado (6 páginas) · frena 6 s · al marco: autoSave(img.jpg)');
+    eq('dos páginas responden 503, la primera pide 10 s y la segunda 30: el sitio queda frenado lo que pidió la que más pidió, y van las dos',
+      como(await capitulo({ imagenes: [[`${C}3.jpg`, 503, '10'], [`${C}5.jpg`, 429, '30']] })), 'guardado (6 páginas) · frena 30 s · al marco: autoSave(3.jpg 5.jpg)');
+    eq('la página 3 se redirige a otro servidor, que responde 503: cuenta por la dirección que pidió la página (se sigue el pedido): van las dos direcciones',
+      como(await capitulo({ imagenes: [[`${C}3.jpg`, 302, null, 77], ['https://cdn.s.com/x/3.jpg?t=abc', 503, '6', 77]], cargadas: sin3 })), 'guardado (6 páginas) · frena 6 s · al marco: autoSave(3.jpg?t=abc 3.jpg)');
     eq('  con srcset el navegador pidió otra dirección (en otra carpeta), que respondió 503: cuenta, porque el marco dice cuál pidió',
-      como(await capitulo({ imagenes: [['https://s.com/cap/5/hd/3.jpg', 503, '6']], cargadas: sin3, extra: { pedidas: ['https://s.com/cap/5/hd/3.jpg'] } })), 'HTTP 503: el sitio pidió esperar · frena 6 s · al marco: yaGuardado');
+      como(await capitulo({ imagenes: [['https://s.com/cap/5/hd/3.jpg', 503, '6']], cargadas: sin3, extra: { pedidas: ['https://s.com/cap/5/hd/3.jpg'] } })), 'guardado (6 páginas) · frena 6 s · al marco: autoSave(3.jpg)');
     // El lector vuelve a pedir la 3 con algo agregado ("?t=1") y esta vez carga; la 7 todavía no cargó
     const conT = [...sin3.slice(0, 2), `${C}3.jpg?t=1`, ...sin3.slice(2), `${C}7.jpg`];
     eq('la página 3 respondió 503 y el lector la volvió a pedir con "?t=1", y cargó: no faltó, aunque otra página todavía no cargó',
@@ -498,11 +541,27 @@ const brief = (r) => `páginas=${r.pages} fallidas=[${r.failed}] archivos=[${r.f
     eq('  pero otra página de la misma ruta con otra consulta no la borra ("imagen.php?p=1" no es "?p=3")',
       como(await capitulo({ imagenes: [['https://s.com/imagen.php?cap=5&p=3', 503, '6']], despues: [['https://s.com/imagen.php?cap=5&p=1', 200]],
         urls: [1, 2, 3, 4].map(k => `https://s.com/imagen.php?cap=5&p=${k}`), cargadas: [1, 2, 4].map(k => `https://s.com/imagen.php?cap=5&p=${k}`) })),
-      'HTTP 503: el sitio pidió esperar · frena 6 s · al marco: yaGuardado');
+      'guardado (6 páginas) · frena 6 s · al marco: autoSave(imagen.php?cap=5&p=3)');
     eq('con el lector en un iframe (el marco 3, con una página que todavía no cargó) y un aviso roto en la página de arriba: decide el marco del lector, y el aviso no es una de sus páginas',
       como(await capitulo({ imagenes: [['https://s.com/ads/a.jpg', 503, '6']], marcos: [[0, 1, ['https://s.com/ads/a.jpg'], []], [3, 6, [...PAGINAS, `${C}7.jpg`], PAGINAS]] })), 'guardado (6 páginas) · frena nada · al marco: autoSave');
     eq('lo anotado es por pestaña: la página 3 de este capítulo respondió 503, pero en otra pestaña: este no se corta',
       como(await capitulo({ imagenes: [[`${C}3.jpg`, 503, '6', undefined, 99]], cargadas: sin3 })), 'guardado (6 páginas) · frena nada · al marco: autoSave');
+  }
+
+  // (2.11.6) El tope de un capítulo del lote es de inactividad: 4 minutos sin ninguna novedad (hasta la 2.11.5,
+  // 4 minutos en total, y una imagen ahora puede esperar lo que pida el sitio, hasta 2 minutos por vez)
+  if (process.env.FORZAR || /const vivos = /.test(src)) {
+    const capituloQueTarda = async (conNotas) => {
+      const t = setup({ rapido: true, marcos: [[0, 6]], onTabMessage: async (id, m) => {
+        if (m.action !== 'autoSave') return { ok: true };
+        // tarda 6 minutos (720 ms de verdad, con el reloj 500 veces más rápido); con notas, avisa cada medio minuto
+        for (let i = 0; i < 12; i++) { await wait(60); if (conNotas) t.ctx.batchNote(id, 'el sitio pidió esperar: reintento una página en 30 s'); }
+        return { ok: true, complete: true, pages: 6, name: 'S/S 0005', lines: [] };
+      } });
+      try { const x = await t.ctx.batchChapter(CHAP, SENDER); return `guardado (${x.pages} páginas)`; } catch (e) { return e.message; }
+    };
+    eq('un capítulo del lote que tarda 6 minutos dando señales de vida (las esperas del armador, las notas) no se corta; uno que se queda callado 6 minutos, sí (2.11.6)',
+      `${await capituloQueTarda(true)} | ${await capituloQueTarda(false)}`, 'guardado (6 páginas) | El capítulo tardó demasiado');
   }
 
   // ── La cola de un lote, guardada en chrome.storage (2.11) ──

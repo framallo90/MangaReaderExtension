@@ -275,13 +275,16 @@ function serve(req, res) {
     eq('no quedan pestañas abiertas', await b.tabCount(), tabs0);
 
     // Un capítulo con una página que no baja: se guarda lo que hay y no se anota como guardado
+    // (2.11.6: con " (incompleto)" en el nombre, y lo dice)
+    const conSufijo = /function conLasQueEsperaron\(/.test(fs.readFileSync(path.join(EXT, 'content.js'), 'utf8'));
     await cap.eval(`document.querySelector('#mr-chapter-none').click()`);
     await lote.rango(cap, 12, 12);
     await cap.eval(`document.querySelector('#mr-chapter-go').click()`);
     const done2 = await lote.fin(cap);
     eq('capítulo con una página caída', done2.split('\n').slice(0, 2).join(' / '),
-      'Listo: 0 capítulos guardados · 1 con problemas / Capítulo 12: No se pudo bajar la página 4 · Faltaron páginas: no lo marqué como guardado. Probá guardarlo de nuevo.');
-    eq('  igual queda el PDF con las otras 5', pdfPages(file('Serie Prueba/Serie Prueba 0012.pdf')), '5 × 420x640');
+      'Listo: 0 capítulos guardados · 1 con problemas / Capítulo 12: No se pudo bajar la página 4' +
+      (conSufijo ? ' · Lo guardé como incompleto: "Serie Prueba 0012 (incompleto)"' : '') + ' · Faltaron páginas: no lo marqué como guardado. Probá guardarlo de nuevo.');
+    eq('  igual queda el PDF con las otras 5' + (conSufijo ? ', con " (incompleto)" en el nombre' : ''), pdfPages(file(`Serie Prueba/Serie Prueba 0012${conSufijo ? ' (incompleto)' : ''}.pdf`)), '5 × 420x640');
     eq('  y no figura como guardado', !!(await b.storage('savedChapters'))['Serie Prueba/Serie Prueba 0012'], false);
 
     // Cancelar un lote en marcha

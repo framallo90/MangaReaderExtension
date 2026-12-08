@@ -188,5 +188,90 @@ function jpegHeader({ sof = 0xC0, w = 800, h = 1200, comps = 3, precision = 8 } 
         `${fin} · pidió ${pedidos.sort().join(' ')}`, 'jpg (el escaneo) + PDF | jpg (el escaneo) + PDF | falta · faltó: 3 · pidió /esc/2.jpg /p/1.svg /p/2.svg /p/3.svg');
     }
   }
+
+  // ── (2.11.6) Qué es una imagen, la imagen cortada y la verificación de lo armado ──
+  // (corre con la versión que lo trae; con FORZAR=1, también contra una anterior: ahí falla, que es lo que se quiere ver)
+  if (typeof off.verificarZip === 'function' || process.env.FORZAR) {
+    const fs = require('fs');
+    const JPG = new Uint8Array(fs.readFileSync(path.join(__dirname, 'fixtures', 'pagina.jpg')));
+    const no = (f) => (typeof off[f] === 'function' ? off[f] : () => '(no está)');
+    const tipo = no('tipoDeImagen'), cortada = no('imagenCortada'), vZip = no('verificarZip'), vPdf = no('verificarPdf');
+    const enc = (s) => new TextEncoder().encode(s);
+    const webp = (decla, real) => { const b = new Uint8Array(real); b.set([0x52, 0x49, 0x46, 0x46], 0); new DataView(b.buffer).setUint32(4, decla - 8, true); b.set([0x57, 0x45, 0x42, 0x50], 8); return b; };
+    const ftyp = (marca) => new Uint8Array([0, 0, 0, 24, 0x66, 0x74, 0x79, 0x70, ...Buffer.from(marca, 'latin1')]);
+    eq('qué es una imagen, por sus primeros bytes: JPG, PNG, GIF, WebP, AVIF; una página de error HTML, un texto o un video MP4, no',
+      [JPG, png({ w: 1, h: 1, color: 0, rows: [[0]] }), new Uint8Array([0x47, 0x49, 0x46, 0x38, 0x39, 0x61]), webp(20, 20), ftyp('avif'),
+        enc('<!DOCTYPE html><html><body>Probá más tarde</body></html>'), enc('Demasiados pedidos'), ftyp('isom')].map(b => tipo(b) || 'no').join(' · '),
+      'jpg · png · gif · webp · avif · no · no · no');
+    const sinFinal = JPG.subarray(0, JPG.length - 300);
+    const conRelleno = new Uint8Array([...JPG, 0, 0, 0, 0]);
+    const p = png({ w: 2, h: 2, color: 0, rows: [[1, 2], [3, 4]] });
+    eq('imagen cortada: un JPG sin su final (FFD9) sí, uno entero o con relleno después no; un PNG sin IEND sí; un WebP más corto que lo que dice su cabecera sí; un GIF no se mira',
+      [sinFinal, JPG, conRelleno, p.subarray(0, p.length - 12), p, webp(400, 100), webp(100, 100), new Uint8Array([0x47, 0x49, 0x46, 0x38, 0x39, 0x61])].map(b => String(cortada(b))).join(' · '),
+      'true · false · false · true · false · true · false · false');
+
+    // Un CBZ como el que arma la extensión, y estropeado de cada forma
+    const comic = (paginas) => off.makeZip([...paginas.map((d, i) => ({ name: `00${i + 1}.jpg`, data: d })), { name: 'ComicInfo.xml', data: enc(off.comicInfo({ title: 'x' }, paginas.length)) }]);
+    const bytesDe = async (blob) => new Uint8Array(await blob.arrayBuffer());
+    const bien = await bytesDe(comic([JPG, JPG, JPG]));
+    const ver = async (b) => { const r = await vZip(b); return typeof r === 'string' ? r : r.error || `${r.paginas} páginas`; };
+    const cambiado = bien.slice(); cambiado[30 + 7 + JPG.length + 30 + 7 + 500] ^= 0xFF;       // un byte en el medio de la 2.ª página
+    const conHtml = await bytesDe(comic([JPG, enc('<!DOCTYPE html><title>Error</title>'), JPG]));
+    // Los topes, escritos en el índice (lo que dice que ocupa cada entrada): se miran antes de leer nada
+    const centralDe = (b) => { const dv = new DataView(b.buffer); const fin = b.length - 22; const ent = []; let q = dv.getUint32(fin + 16, true);
+      for (let k = 0; k < dv.getUint16(fin + 10, true); k++) { ent.push(q); q += 46 + dv.getUint16(q + 28, true) + dv.getUint16(q + 30, true) + dv.getUint16(q + 32, true); } return { dv, ent }; };
+    const grande = bien.slice(); { const { dv, ent } = centralDe(grande); dv.setUint32(ent[1] + 24, 300 * 1024 ** 2, true); dv.setUint32(ent[1] + 20, 300 * 1024 ** 2, true); }
+    const bomba = bien.slice(); { const { dv, ent } = centralDe(bomba); dv.setUint32(ent[1] + 24, 2 * 1024 ** 2, true); dv.setUint32(ent[1] + 20, 1000, true); }
+    const muchas = await bytesDe(off.makeZip(Array.from({ length: 22 }, (_, i) => ({ name: `p${i}.jpg`, data: JPG }))));
+    { const { dv, ent } = centralDe(muchas); for (const q of ent) { dv.setUint32(q + 24, 199 * 1024 ** 2, true); dv.setUint32(q + 20, 2 * 1024 ** 2, true); } }
+    eq('verificar el CBZ armado: entero → sus páginas; un byte cambiado, una página que no es una imagen o el ZIP cortado → no pasa, diciendo por qué',
+      [await ver(bien), await ver(cambiado), await ver(conHtml), await ver(bien.subarray(0, bien.length - 40))].join(' | '),
+      '3 páginas | la entrada 002.jpg está dañada (su CRC no da) | la entrada 002.jpg no es una imagen | el ZIP no tiene su índice al final');
+    eq('  topes al leer un ZIP: una entrada de más de 200 MB, una que se inflaría más de 200 veces, o más de 4 GB en total (se miran en el índice, antes de leer nada)',
+      [await ver(grande), await ver(bomba), await ver(muchas)].join(' | '),
+      'la entrada 002.jpg ocuparía más de 200 MB | la entrada 002.jpg se inflaría más de 200 veces | lo descomprimido pasaría de 4 GB');
+    // Una entrada comprimida de verdad (deflate), como las de un CBZ de otro programa
+    const zipDeflate = (nombre, datos) => {
+      const comp = zlib.deflateRawSync(Buffer.from(datos)), n = Buffer.from(nombre), crc = zlib.crc32(Buffer.from(datos));
+      const loc = Buffer.alloc(30); loc.writeUInt32LE(0x04034b50, 0); loc.writeUInt16LE(20, 4); loc.writeUInt16LE(8, 8);
+      loc.writeUInt32LE(crc, 14); loc.writeUInt32LE(comp.length, 18); loc.writeUInt32LE(datos.length, 22); loc.writeUInt16LE(n.length, 26);
+      const cen = Buffer.alloc(46); cen.writeUInt32LE(0x02014b50, 0); cen.writeUInt16LE(20, 4); cen.writeUInt16LE(20, 6); cen.writeUInt16LE(8, 10);
+      cen.writeUInt32LE(crc, 16); cen.writeUInt32LE(comp.length, 20); cen.writeUInt32LE(datos.length, 24); cen.writeUInt16LE(n.length, 28);
+      const fin = Buffer.alloc(22); fin.writeUInt32LE(0x06054b50, 0); fin.writeUInt16LE(1, 8); fin.writeUInt16LE(1, 10);
+      fin.writeUInt32LE(46 + n.length, 12); fin.writeUInt32LE(30 + n.length + comp.length, 16);
+      return new Uint8Array(Buffer.concat([loc, n, comp, cen, n, fin]));
+    };
+    eq('  una entrada comprimida (deflate) se descomprime y se revisa igual', await ver(zipDeflate('001.jpg', JPG)), '1 páginas');
+
+    // El PDF armado
+    const pdfBien = await bytesDe(off.makePdf([{ data: JPG, width: 420, height: 640 }, { data: JPG, width: 420, height: 640 }], 'x'));
+    const verPdf = (b) => { const r = vPdf(b); return typeof r === 'string' ? r : r.error || `${r.paginas} páginas`; };
+    const pdfCorrido = pdfBien.slice(); { const t = Buffer.from(pdfCorrido).toString('latin1'); const i = t.lastIndexOf('\nxref\n') + 1 + 30;      /* (la fila del objeto 1: después de "xref", "0 10" y la fila 0) */ pdfCorrido[i + 9] = pdfCorrido[i + 9] === 0x31 ? 0x32 : 0x31; }
+    const pdfCuenta = Buffer.from(Buffer.from(pdfBien).toString('latin1').replace('/Count 2 ', '/Count 3 '), 'latin1');
+    eq('verificar el PDF armado: entero → sus páginas; una fila del índice corrida, la cuenta de páginas mal o el final cortado → no pasa',
+      [verPdf(pdfBien), verPdf(pdfCorrido), verPdf(new Uint8Array(pdfCuenta)), verPdf(pdfBien.subarray(0, pdfBien.length - 10))].join(' | '),
+      '2 páginas | el objeto 1 del PDF no está donde dice el índice | el PDF no dice bien cuántas páginas tiene | el PDF no tiene su final');
+
+    // build: arma, vuelve a leer lo armado y dice si quedó incompleto (con el sitio simulado)
+    const real = { fetch: globalThis.fetch, setTimeout: globalThis.setTimeout };
+    const avisar = console.warn;
+    console.warn = () => {};
+    globalThis.chrome = { runtime: { sendMessage: async () => {} } };
+    globalThis.setTimeout = (f, ms) => real.setTimeout(f, ms === 30000 ? ms : 0);
+    const armar = async (sitio) => {
+      globalThis.fetch = async (u) => { const d = sitio(+u.match(/(\d+)\.jpg$/)[1]); return d ? { ok: true, status: 200, headers: { get: () => null }, arrayBuffer: async () => d.slice().buffer } : { ok: false, status: 404, headers: { get: () => null } }; };
+      try {
+        const r = await off.build({ urls: [1, 2, 3].map(n => `https://s.com/${n}.jpg`), formats: { pdf: true, cbz: true }, title: 'x', meta: {}, jobId: 'j' });
+        for (const f of r.files) URL.revokeObjectURL(f.url);
+        return `${r.pages} páginas · faltó: ${r.failed.join(',') || 'ninguna'} · verificación: ${(r.verificacion || []).map(v => v.kind + ': ' + v.error).join(', ') || (r.verificacion ? 'bien' : '(no la hace)')} · incompleto: ${r.incompleto}`;
+      } catch (e) { return 'error: ' + e.message; }
+    };
+    const resultado = [await armar(() => JPG), await armar((n) => (n === 2 ? null : JPG))];
+    Object.assign(globalThis, real);
+    delete globalThis.chrome;
+    console.warn = avisar;
+    eq('armar: lo armado se vuelve a leer antes de darlo por bueno; si falta una página, el capítulo queda incompleto',
+      resultado.join(' | '), '3 páginas · faltó: ninguna · verificación: bien · incompleto: false | 2 páginas · faltó: 2 · verificación: bien · incompleto: true');
+  }
   fin();
 })();

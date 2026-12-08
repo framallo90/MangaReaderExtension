@@ -176,6 +176,18 @@
           <button id="revCerrar" type="button">Cerrar</button>
           <button class="main" id="revBajar" type="button">Descargar</button>
         </div>
+        <!-- (fase 2) Cargar a mano: carpeta, total, desde y hasta. Arma la lista con el molde; no baja nada hasta "Descargar" -->
+        <details id="revMano">
+          <summary>Cargar a mano</summary>
+          <div class="barra">
+            <label>Carpeta, o la dirección de una página <input id="revManoCarpeta" type="text" spellcheck="false" autocomplete="off" placeholder="https://…/capitulo-5/001.jpg"></label>
+            <label>Total <input id="revManoTotal" type="number" min="1" max="3000"></label>
+            <label>Desde <input id="revManoDesde" type="text" inputmode="numeric" placeholder="1"></label>
+            <label>Hasta <input id="revManoHasta" type="text" inputmode="numeric"></label>
+            <button id="revManoArmar" type="button">Armar la lista</button>
+          </div>
+          <div id="revManoMsg" class="tenue">Arma las direcciones con el número de la página de ejemplo (o con el de las que ya encontré en esa carpeta). No baja nada: las revisás y después descargás. "001" en Desde dice que van con ceros adelante.</div>
+        </details>
         <div id="revLista"></div>
       </div>
       <div id="tabs"></div>
@@ -255,6 +267,13 @@
         <div class="tenue">Se mide en la carpeta donde se guarda y en la de datos del programa, al empezar cada capítulo y cada 10 páginas. Con 0 no se mide.</div>
         <div class="campo">Crudo: lo ya bajado de los capítulos que no salieron enteros, para completarlos sin volver a pedirlo
           <div class="barra"><span id="ajCrudo"></span><button id="ajBorrarCrudo" type="button" title="Borra el crudo de lo que no está en la cola ni quedó incompleto. Solo de la carpeta de datos del programa: no toca ningún archivo tuyo">Borrar el crudo</button></div>
+          <!-- (fase 2) Si hay crudo de capítulos incompletos, "Borrar el crudo" pregunta si borrar también ese -->
+          <div id="ajCrudoPregunta" class="barra" hidden>
+            <span id="ajCrudoPreguntaTexto"></span>
+            <button id="ajCrudoTambien" type="button">Borrar también ese</button>
+            <button id="ajCrudoSolo" type="button">Solo el otro</button>
+            <button id="ajCrudoNo" type="button">Cancelar</button>
+          </div>
           <div id="ajCrudoMsg" class="tenue"></div>
         </div>
       </details>

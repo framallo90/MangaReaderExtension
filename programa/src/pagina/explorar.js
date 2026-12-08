@@ -4,6 +4,27 @@
   // No sabe nada de ningún sitio en particular: agrupa los links por la forma de su dirección.
 
   const limpio = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+
+  // (0.12.0, fase 2) Pide de verdad unas imágenes, para verificar una secuencia armada con el molde (la usa
+  // verificarSecuencia, de la extensión): las pide el proceso principal con la sesión de las páginas (sus cookies,
+  // y el proxy de prueba si lo hay) y el Referer de esta página. [{ url, tipo, firma } | { url, error }]
+  async function traerImagenes(urls) {
+    return require('electron').ipcRenderer.invoke('pagina:traer', { urls: [...urls].slice(0, 20), pagina: location.href });
+  }
+
+  // Lo que se le dice al programa de las páginas de un capítulo (0.12.0, fase 2): el total que dice el lector, si
+  // cambió entre dos lecturas, de dónde salieron las que no se veían, y las que la página no pudo cargar (con todas
+  // en el orden de la página: el programa vuelve a pedir, en su lugar, las que el sitio frenó con un 429 o un 503)
+  function datosDelLector(r) {
+    const buenas = r.pages.filter(p => !p.flag).map(p => p.url);
+    const orden = [];
+    for (const img of (typeof imagenesDeLaPagina === 'function' ? imagenesDeLaPagina() : document.querySelectorAll('img'))) {
+      const u = imgUrl(img);
+      if (u && !orden.includes(u) && (buenas.includes(u) || (r.faltantes || []).includes(u))) orden.push(u);
+    }
+    return { total: r.total || 0, totalCambio: r.totalCambio || null, como: r.como || '', faltantesUrls: r.faltantes || [],
+             enOrden: r.como ? buenas : [...orden, ...buenas.filter(u => !orden.includes(u))] };
+  }
   // El texto de un elemento, con un espacio entre sus partes. textContent pega lo que está en
   // bloques distintos ("<h4>El viaje</h4><span>Grupo A</span>" daría "El viajeGrupo A").
   function textoDe(el) {
@@ -649,27 +670,31 @@
 
     // Todas las imágenes del capítulo abierto, con lo que el filtro dejaría afuera y por qué
     // (`motivo`): para revisarlas a mano antes de bajarlo, como en el diálogo de la extensión
+    // (0.12.0, fase 2) Con lo que sabe el lector (completarPaginas, de la extensión): el total que dice, recorrerlo si
+    // muestra una página por vez, la lista que trae la página, la secuencia del molde o el listado de la carpeta
     revisar: async ({ recorrer = true }) => {
       if (recorrer) { await scrollThrough(); window.scrollTo(0, 0); }
-      const r = await collectPages();
+      const r = await completarPaginas(await collectPages());
       const c = detectChapter();
       return {
         paginas: r.pages.map(p => ({ url: p.url, ancho: p.w, alto: p.h, motivo: p.flag || '' })),
         faltantes: r.failed, capitulo: c ? { serie: c.serie, numero: c.numero } : null,
         nombre: suggestName(), clave: pageKey(), titulo: limpio(document.title),
+        ...datosDelLector(r),
       };
     },
 
     // Las páginas del capítulo abierto, después de recorrerlo para que carguen todas
     paginas: async ({ recorrer = true }) => {
       if (recorrer) { await scrollThrough(); window.scrollTo(0, 0); }
-      const r = await collectPages();
+      const r = await completarPaginas(await collectPages());
       const c = detectChapter();
       return {
         urls: r.pages.filter(p => !p.flag).map(p => p.url),
         descartadas: r.pages.filter(p => p.flag).length, faltantes: r.failed,
         capitulo: c ? { serie: c.serie, numero: c.numero } : null,
         nombre: suggestName(), clave: pageKey(), titulo: limpio(document.title),
+        ...datosDelLector(r),
       };
     },
   };

@@ -27,6 +27,8 @@ contextBridge.exposeInMainWorld('mr', {
   tapa: (url, pagina) => pedir('tapa', { url, pagina }),
   reintentar: () => pedir('reintentar'),                    // vuelve a la cola lo que falló, quedó incompleto o se canceló
   paginas: (url) => pedir('paginas', url),                  // todas las imágenes de un capítulo, con lo marcado como publicidad
+  // (fase 2) "Cargar a mano": { carpeta, total, desde, hasta, conocidas } → { urls, total } o { error }. No baja nada.
+  aMano: (datos) => pedir('paginas:a-mano', datos),
   disco: (pedido) => pedir('disco', pedido),                // qué capítulos de una serie ya están en la carpeta: { serie, numeros, formatos }
   vistaPlantilla: (texto) => pedir('plantilla:vista', texto),
   revisarSagas: (texto) => pedir('sagas:revisar', texto),
@@ -79,6 +81,7 @@ contextBridge.exposeInMainWorld('mr', {
   // El crudo (Ajustes): lo que ocupa, y borrarlo (no toca el de un capítulo en la cola o incompleto)
   crudo: {
     ver: () => pedir('crudo:ver'),
-    borrar: () => pedir('crudo:borrar'),
+    // (fase 2: `incompletos`, también el de los capítulos incompletos; el de uno en la cola, nunca)
+    borrar: (incompletos = false) => pedir('crudo:borrar', { incompletos: !!incompletos }),
   },
 });

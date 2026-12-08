@@ -3,10 +3,12 @@
 // unos cuatro. Sirve para iterar sobre una sección y para probarla contra el programa empaquetado o
 // instalado, que no trae las pruebas adentro (se le pasan con --pruebas=<carpeta>).
 //
-// Uso: node tests/seccion.js [galeria | cortar | capitulos | trabajo] [--ejecutable="<…>\Manga Reader.exe"]
+// Uso: node tests/seccion.js [galeria | cortar | capitulos | trabajo | paginas] [--ejecutable="<…>\Manga Reader.exe"]
 //   galeria             "La galería del sitio" (si no se dice ninguna)
 //   cortar              "Cancelar y reintentar en medio de una bajada"
 //   trabajo             "No perder trabajo" (0.12.0: contar, verificar, el crudo, el espacio, Revisar carpeta)
+//   paginas             "Encontrar las páginas" (0.12.0, fase 2: los lectores de una página por vez, la secuencia,
+//                       la lista, el listado, las imágenes que fallan, "Cargar a mano" y el crudo de los incompletos)
 //   capitulos           "Capítulos con href hash y listas ocultas" (y el desplegable que dice "Cargando...")
 //   sin --ejecutable    contra el programa de desarrollo (arma generado/ antes, como npm run prueba)
 //   con --ejecutable    contra ese: el instalado (%LOCALAPPDATA%\Programs\Manga Reader\Manga Reader.exe)
@@ -26,7 +28,8 @@ if (ejecutable && !fs.existsSync(ejecutable)) { console.error('No encuentro ' + 
 const SECCIONES = {
   galeria: { nombre: 'la galería', desde: '    // ── (0.11.0) La galería del sitio ──', hasta: '    // Favoritos: filtros por tipo y por idioma' },
   cortar: { nombre: 'cancelar y reintentar', desde: '    // ── (0.10.4) Cancelar y reintentar en medio de una bajada ──', hasta: '    // ── (0.12.0) No perder trabajo ──' },
-  trabajo: { nombre: 'no perder trabajo', desde: '    // ── (0.12.0) No perder trabajo ──', hasta: '    // ── (0.11.0) La galería del sitio ──' },
+  trabajo: { nombre: 'no perder trabajo', desde: '    // ── (0.12.0) No perder trabajo ──', hasta: '    // ── (0.12.0, fase 2) Encontrar las páginas ──' },
+  paginas: { nombre: 'encontrar las páginas', desde: '    // ── (0.12.0, fase 2) Encontrar las páginas ──', hasta: '    // ── (0.11.0) La galería del sitio ──' },
   capitulos: { nombre: 'las listas de capítulos', desde: "    console.log('\\n── Capítulos con href hash y listas ocultas');", hasta: "    console.log('\\n── Bajar capítulos');" },
 };
 const cual = process.argv.slice(2).find(a => !a.startsWith('--')) || 'galeria';
