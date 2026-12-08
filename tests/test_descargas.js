@@ -700,5 +700,49 @@ const brief = (r) => `páginas=${r.pages} fallidas=[${r.failed}] archivos=[${r.f
       eq('un lote cancelado no manda notificación, y la cola queda con lo que faltaba', `${aviso(z.avisos[0])} · ${como(z.datos.cola)}`, 'sin aviso · 1 listo, 2 pendiente, 3 pendiente, 4 pendiente');
     }
   }
+
+  // ── (2.11.7) El freno del armador ante un 429 sin Retry-After (offscreen.js) ──
+  // Prueba de plomería: que un 429 que no dice cuánto esperar ponga el freno del sitio (hasta la 2.11.6
+  // solo lo ponía un Retry-After) y que otra imagen de la misma carpeta no se pida hasta que se vaya.
+  // No mide los 60 s: MR_AJUSTES.esperaReintento se reemplaza por 10 ms. Que la espera de un 429 sin
+  // cabecera sea de un minuto (y la de un 503, 2, 4 y 8 s) lo prueba test_ajustes.js, sobre la función pura.
+  // Cinco páginas y cuatro obreros: la 1 recibe el 429 enseguida; la 2, la 3 y la 4 contestan recién cuando
+  // el armador avisó la espera (para entonces el freno ya está puesto), y el primer obrero libre pide la 5,
+  // que tiene que esperar el freno. (FORZAR=1: también contra una versión anterior, para ver qué no andaba.)
+  const VER = MANIFEST.version.split('.').map(Number);
+  if (process.env.FORZAR || VER[0] > 2 || (VER[0] === 2 && (VER[1] > 11 || (VER[1] === 11 && VER[2] >= 7)))) {
+    const dirExt = path.resolve(process.argv[2]);
+    const real = { fetch: globalThis.fetch, chrome: globalThis.chrome, ajustes: globalThis.MR_AJUSTES };
+    const A = require(path.join(dirExt, 'ajustes.js'));
+    const off = require(path.join(dirExt, 'offscreen.js'));
+    const JPG = () => new Uint8Array([0xFF, 0xD8, 0xFF, 0xE0, 0, 2, 0xFF, 0xD9]).buffer;     // un JPG mínimo: el armador solo acepta imágenes
+    const estados = [], pedidos = [], vez = {};
+    let t429 = 0, avisar;
+    const frenoPuesto = new Promise(r => { avisar = r; });
+    globalThis.MR_AJUSTES = { ...A, esperaReintento: (intento, retryAfter, ahora, status) => { estados.push(status); return 10; } };
+    // el aviso de la espera (progress con `espera`) sale después de poner el freno: ahí contestan la 2, la 3 y la 4
+    globalThis.chrome = { runtime: { sendMessage: async (m) => { if (m.espera != null) avisar(); } } };
+    globalThis.fetch = async (u) => {
+      const n = +u.match(/(\d+)\.jpg$/)[1];
+      vez[n] = (vez[n] || 0) + 1;
+      pedidos.push({ n, hora: Date.now() });
+      if (n === 1 && vez[n] === 1) { t429 = Date.now(); return { ok: false, status: 429, headers: { get: () => null } }; }   // sin Retry-After
+      if (n >= 2 && n <= 4) await frenoPuesto;
+      return { ok: true, status: 200, headers: { get: () => null }, arrayBuffer: async () => JPG() };
+    };
+    let r;
+    try { r = await off.loadAll([1, 2, 3, 4, 5].map(n => `https://s.com/cap/${n}.jpg`), 'j', false); }
+    finally {
+      globalThis.fetch = real.fetch;
+      if (real.ajustes === undefined) delete globalThis.MR_AJUSTES; else globalThis.MR_AJUSTES = real.ajustes;
+      if (real.chrome === undefined) delete globalThis.chrome; else globalThis.chrome = real.chrome;
+    }
+    const la5 = pedidos.find(p => p.n === 5);
+    const tras = la5 ? la5.hora - t429 : -1;
+    // (8 y no 10: el reloj de los temporizadores de Node puede adelantarse un milisegundo; sin freno, la 5 sale enseguida)
+    eq('429 sin Retry-After en la 1.ª imagen: el armador le pasa el estado a esperaReintento, pone el freno del sitio y la 5.ª, de la misma carpeta, no se pide hasta que el freno se va (2.11.7)',
+      `${r.pages.filter(Boolean).length} de 5 · pedidos: ${pedidos.length} (la 1: ${vez[1]}, la 5: ${vez[5]}) · esperaReintento recibió: ${estados.join(',')} · la 5 se pidió ${tras >= 8 ? 'después del freno' : `antes de que se fuera el freno (${tras} ms después del 429)`}`,
+      '5 de 5 · pedidos: 6 (la 1: 2, la 5: 1) · esperaReintento recibió: 429 · la 5 se pidió después del freno');
+  }
   fin();
 })();

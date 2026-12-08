@@ -26,6 +26,16 @@ const { eq, fin } = probador();
   // (2.11.6) Lo que pide el sitio para una imagen se respeta hasta 2 minutos por espera (hasta la 2.11.5, uno)
   eq('  y nunca más de dos minutos, aunque pida una hora; 90 s se esperan enteros (2.11.6)', [A.esperaReintento(0, '3600'), A.esperaReintento(0, '90')].join(','), '120000,90000');
   eq('  un Retry-After que no se entiende vale como si no estuviera', A.esperaReintento(1, 'pronto'), 4000);
+  // (2.11.7) El estado de la respuesta: un 429 que no dice cuánto esperar es un minuto, no 2, 4 y 8 s (con un
+  // 429, un sitio que acaba de pedir calma recibía 4 pedidos en 14 s por imagen). Solo la función: no espera nada.
+  const AHORA_429 = Date.parse('Mon, 08 Dec 2026 12:00:00 GMT');
+  const conTope = (espera429) => { const antes = A.RITMO_DEFECTO.espera429; A.RITMO_DEFECTO.espera429 = espera429;
+    try { return A.esperaReintento(0, '', AHORA_429, 429); } finally { A.RITMO_DEFECTO.espera429 = antes; } };
+  eq('429 sin Retry-After: un minuto en cada uno de los tres reintentos (no crece), y con el tope de 2 minutos: si el minuto fuera de 10, quedan 2 (2.11.7)',
+    `${[0, 1, 2].map(i => A.esperaReintento(i, '', AHORA_429, 429)).join(',')} · tope: ${conTope(600)}`, '60000,60000,60000 · tope: 120000');
+  eq('  503 sin Retry-After: 2, 4 y 8 segundos, como siempre', [0, 1, 2].map(i => A.esperaReintento(i, '', AHORA_429, 503)).join(','), '2000,4000,8000');
+  eq('  429 con Retry-After: 30 → 30 s, lo que dice', A.esperaReintento(0, '30', AHORA_429, 429), 30000);
+  eq('  429 con un Retry-After que no se entiende → el minuto, como si no estuviera', A.esperaReintento(1, 'pronto', AHORA_429, 429), 60000);
   eq('reconoce el motivo "el sitio pidió esperar"', [A.pidioEsperar('No se pudo leer ninguna página (HTTP 429)'), A.pidioEsperar('HTTP 429: el sitio pidió esperar'), A.pidioEsperar('Sin páginas (encontré 0)')].join(','), 'true,true,false');
   // (2.11.1) Un 503 es el mismo pedido que un 429; un 500 o un 404 son otra cosa
   eq('  un 503 cuenta igual que un 429, en la página o en las imágenes; un 500 y un 404, no',
@@ -145,8 +155,10 @@ const { eq, fin } = probador();
       return `${fin} · ${pedidos} pedidos · esperas: ${esperas.join(',') || 'ninguna'}`;
     };
     eq('una página que responde 429 con Retry-After: 1 → espera lo que dice y sale', await bajar([{ status: 429, retryAfter: '1' }, {}]), '8 bytes · 2 pedidos · esperas: 1000');
-    eq('  429 sin Retry-After, tres veces → 2, 4 y 8 segundos, y a la cuarta sale', await bajar([429, 429, 429, {}]), '8 bytes · 4 pedidos · esperas: 2000,4000,8000');
-    eq('  429 siempre → se reintenta 3 veces y queda en falla con su motivo', await bajar([429]), 'HTTP 429 · 4 pedidos · esperas: 2000,4000,8000');
+    // (2.11.7) Hasta la 2.11.6, un 429 sin Retry-After esperaba 2, 4 y 8 segundos; desde la 2.11.7, un minuto cada vez
+    eq('  429 sin Retry-After, tres veces → un minuto cada vez (hasta la 2.11.6, 2, 4 y 8 s), y a la cuarta sale', await bajar([429, 429, 429, {}]), '8 bytes · 4 pedidos · esperas: 60000,60000,60000');
+    eq('  429 siempre → se reintenta 3 veces y queda en falla con su motivo', await bajar([429]), 'HTTP 429 · 4 pedidos · esperas: 60000,60000,60000');
+    eq('  503 sin Retry-After, tres veces → 2, 4 y 8 segundos, y a la cuarta sale (2.11.7: el 503 sigue como antes)', await bajar([503, 503, 503, {}]), '8 bytes · 4 pedidos · esperas: 2000,4000,8000');
     eq('  503 con Retry-After también se espera', await bajar([{ status: 503, retryAfter: '3' }, {}]), '8 bytes · 2 pedidos · esperas: 3000');
     // (2.11.6) La prueba del pedido: responde 503 tres veces y después sirve → a la cuarta sale, con las tres esperas
     eq('una imagen que responde 503 tres veces y después sirve: tres reintentos con lo que pide el sitio, y a la cuarta sale (2.11.6)',
