@@ -15,6 +15,9 @@
 //                               una página de error HTML; a la página, la imagen
 //   /lec/corto/N                lector de una página por vez que dice "1 / 18" y tiene 12: de la 13 a la 18, 404
 //   /lec/agota/N                6 páginas; la 3.ª responde 503 (Retry-After: 1) siempre: agota los reintentos
+//   /lec/pide/N                 (2.11.9) dos páginas a la vista (1.jpg y 2.jpg) y "Página 1 de 8", sin "siguiente"; de la
+//                               3.ª a la 8.ª, al armador ("Accept: image/*") le contestan 429 sin Retry-After: la secuencia
+//                               no se puede probar porque el sitio pidió esperar (a la página, las dos que muestra, sí)
 // Las imágenes (/lec/img/<caso>/<N>/<k>.jpg) llevan su número adentro ("MR-<caso>-<k>"): así se ve en qué orden
 // quedaron en un CBZ. `estado` (nuevoEstado()) cuenta los pedidos de cada imagen: estado.pedidos[dirección], y
 // aparte los del armador, estado.armador[dirección].
@@ -30,7 +33,7 @@ function jpgConMarca(texto) {
 }
 const CORTADA = jpgConMarca('MR-cortada-4').subarray(0, JPG.length - 600);   // sin su final (FFD9)
 
-const CASOS = { uno: 18, ceros: 12, json: 10, carpeta: 8, espera: 6, cortada: 6, error: 6, corto: 12, agota: 6 };
+const CASOS = { uno: 18, ceros: 12, json: 10, carpeta: 8, espera: 6, cortada: 6, error: 6, corto: 12, agota: 6, pide: 8 };
 const DECLARA = { uno: 18, ceros: 12, json: 10, corto: 18 };
 const titulo = (caso) => caso[0].toUpperCase() + caso.slice(1);
 const pagina = (t, cuerpo) => `<!doctype html><html lang="es"><head><meta charset="UTF-8"><title>${t}</title></head><body style="margin:0">${cuerpo}</body></html>`;
@@ -58,6 +61,7 @@ function html(caso, n) {
   const t = `${titulo(caso)} Capítulo ${n} | Lectores de prueba`;
   if (caso === 'uno' || caso === 'corto') return lectorDeUna(caso, n);
   if (caso === 'ceros') return pagina(t, `${menu(caso, n)}${img(d + '001.jpg')}${img(d + '002.jpg')}<p class="info">Página 1 de 12</p>`);
+  if (caso === 'pide') return pagina(t, `${menu(caso, n)}${img(d + '1.jpg')}${img(d + '2.jpg')}<p class="info">Página 1 de 8</p>`);
   if (caso === 'json') {
     const todas = Array.from({ length: 10 }, (_, i) => `${d}${i + 1}.jpg`);
     return pagina(t, `${menu(caso, n)}${img(todas[0], 'pagina')}<div class="paginacion">1 / 10</div><script>var logo = "/static/logo.png"; var pages = ${JSON.stringify(todas)};</script>`);
@@ -99,6 +103,7 @@ function atender(req, res, estado) {
     if (caso === 'ceros' && m[3].length !== 3) return enviar('text/plain', 'no', 404), true;     // (solo con ceros: 001.jpg)
     if (caso === 'espera' && k === 3 && estado.pedidos[u] <= 3) return enviar('text/plain', 'ocupado', 503, { 'Retry-After': '1' }), true;
     if (caso === 'agota' && k === 3) return enviar('text/plain', 'ocupado', 503, { 'Retry-After': '1' }), true;
+    if (caso === 'pide' && k >= 3 && req.headers.accept === 'image/*') return enviar('text/plain', 'demasiados pedidos', 429), true;
     if (caso === 'cortada' && k === 4) return enviar('image/jpeg', CORTADA), true;
     if (caso === 'error' && k === 5 && req.headers.accept === 'image/*') return enviar('text/html; charset=utf-8', '<!DOCTYPE html><html><body>Demasiados pedidos, probá más tarde</body></html>'), true;
     return enviar('image/jpeg', jpgConMarca(`MR-${caso}-${k}`)), true;

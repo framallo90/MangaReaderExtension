@@ -1487,6 +1487,25 @@ const AREAS = {
         `${seq(12)} · ⚠️ El lector dice 18 y encontré 12 / ⚠️ Lo guardé como incompleto: "Corto 2 (incompleto)"`);
       await pg.close();
     }
+    // 5b) (2.11.9) La secuencia no se puede probar porque el sitio le contesta 429 sin Retry-After al armador: el diálogo
+    // dice que el sitio pidió esperar (no que esas páginas no existan), y después del segundo 429 no se pide ninguna más
+    // de ese sitio. Con el ritmo guardado de 2 s en vez del minuto de fábrica. (FORZAR=1: también contra una anterior.)
+    const [y1, y2, y3] = String(await b.ext.eval(`chrome.runtime.getManifest().version`)).split('.').map(Number);
+    if (process.env.FORZAR || y1 > 2 || (y1 === 2 && (y2 > 11 || (y2 === 11 && y3 >= 9)))) {
+      await b.setStorage({ ritmo: { pausa: 0, espera429: 2 } });
+      const pg = await abrir(S + '/lec/pide/1', 2);
+      await pg.waitFor(`/lector dice/.test(${CONTADOR})`, 'el hueco en el conteo', 30000).catch(() => {});
+      const pidio = (k) => L.armador[`/lec/img/pide/1/${k}.jpg`] || 0;
+      eq('(2.11.9) "Página 1 de 8" con dos a la vista y el armador recibe 429 sin cabecera al probar la secuencia: el diálogo dice que el sitio pidió esperar, no que no existan, y no pide más de ese sitio',
+        `${(await pg.eval(CONTADOR)).split(' · ').filter(t => /lector dice|no pude|existan/.test(t)).join(' · ')} · el armador pidió la 4 ${pidio(4)} veces, la 8 ${pidio(8)}`,
+        'el lector dice 8 y encontré 2 · no pude probar las que faltan: el sitio pidió esperar (no quiere decir que no existan) · el armador pidió la 4 2 veces, la 8 0');
+      const st = await guardar(pg, 'Lec/Pide 1');
+      eq('  al guardarlo de a uno queda como incompleto, y el aviso dice por qué faltan',
+        `${marcas(del('Lec', 'Pide 1 (incompleto).cbz'))} · ${st.split('\n').filter(l => /lector dice/.test(l)).join('')}`,
+        '1 2 · ⚠️ El lector dice 8 y encontré 2 (no pude probar las que faltan: el sitio pidió esperar)');
+      await pg.close();
+      await b.ext.eval(`chrome.storage.local.remove('ritmo')`);
+    }
     // 6) Una imagen cortada en el sitio
     {
       const pg = await abrir(S + '/lec/cortada/1', 6);

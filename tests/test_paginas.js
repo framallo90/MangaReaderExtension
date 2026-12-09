@@ -198,6 +198,36 @@ const llamar = (ctx, n, ...a) => (typeof ctx[n] === 'function' ? ctx[n](...a) : 
     await completar({ pages: [pag(I(1)), pag(I(2))], failed: 0, total: 9 }, { red: () => null }), 'igual que antes');
   eq('la pestaña es una imagen suelta (…/01.jpg): el listado de su carpeta', await completar({ pages: [pag(I(1))], failed: 0, total: 0 }, { listado: [1, 2, 3, 4].map(I) }),
     '01.jpg 02.jpg 03.jpg 04.jpg · de el listado de la carpeta');
+  // (2.11.9) El armador dice `esperar` en lo que no pudo probar porque el sitio pidió esperar (o no pidió, porque su
+  // sitio ya se había dado por vencido): no quiere decir que no exista
+  {
+    const espera = (desde) => (u) => { const n = +u.match(/(\d+)\.jpg$/)[1]; return n < desde ? { tipo: 'jpg', firma: 'f' + n } : { error: 'HTTP 429: el sitio volvió a pedir esperar, sin decir cuánto', esperar: true }; };
+    const sec = Array.from({ length: 9 }, (_, i) => `https://s.com/i/${i + 1}.jpg`);
+    const conAviso = async (red) => { const aviso = { esperar: false }; const r = await llamar(cargar(documento([]), conRed(red)), 'verificarSecuencia', sec, aviso); return `${r} (esperar: ${aviso.esperar})`; };
+    eq('(2.11.9) verificar: si el armador dice que el sitio pidió esperar, la secuencia no se usa y queda avisado; si una no existe, no (esperar: false)',
+      `${await conAviso(espera(5))} · ${await conAviso(imagenes(8))} · ${await conAviso(imagenes(9))}`, 'false (esperar: true) · false (esperar: false) · true (esperar: false)');
+    const pedidos = [];
+    const c = cargar(documento([]), conRed(espera(6), pedidos));
+    const m = llamar(c, 'moldeDePaginas', ['https://s.com/i/1.jpg', 'https://s.com/i/2.jpg']);
+    const aviso = { esperar: false };
+    const mas = await llamar(c, 'extenderSecuencia', m, 3, aviso);
+    eq('  sin el total: si el sitio pide esperar con un número, se corta ahí sin volver a pedirlo, y queda avisado (las que siguen no se sabe si existen)',
+      `${Array.isArray(mas) ? mas.map(u => u.split('/').pop()).join(' ') : mas} (la 6 se pidió ${pedidos.filter(p => p === '6.jpg').length} vez) · esperar: ${aviso.esperar}`,
+      '3.jpg 4.jpg 5.jpg (la 6 se pidió 1 vez) · esperar: true');
+    // completarPaginas: con el total 9 y dos páginas, la primera verificación da "esperar": no se prueba otra (sería otra
+    // espera) y lo devuelto lo dice; con una que no existe (404), se prueban las dos secuencias posibles como siempre
+    const verificar = async (red) => {
+      const pedidas = [];
+      const c2 = cargar(documento([]), { ...conRed((u) => (/c5\/(\d+)\.jpg$/.test(u) && +u.match(/(\d+)\.jpg$/)[1] <= 2 ? { tipo: 'jpg', firma: u } : red(u)), pedidas),
+        botonSiguiente: () => null, listadoDeCarpeta: async () => [], caminarLector: async () => [] });
+      const found = { pages: [pag(I(1)), pag(I(2))], failed: 0, total: 9 };
+      const r = await llamar(c2, 'completarPaginas', found);
+      return `${typeof r === 'string' ? r : `${r.pages.length} páginas, esperoAlVerificar: ${!!r.esperoAlVerificar}`} · pedidos: ${pedidas.length}`;
+    };
+    eq('  completarPaginas: si una verificación da "el sitio pidió esperar", no prueba ninguna más y lo devuelto lo dice (esperoAlVerificar); con un 404, sigue como antes',
+      `${await verificar(() => ({ error: 'no se pidió: el sitio pidió esperar', esperar: true }))} | ${await verificar(() => null)}`,
+      '2 páginas, esperoAlVerificar: true · pedidos: 3 | 2 páginas, esperoAlVerificar: false · pedidos: 6');
+  }
   eq('un lector de fondo o una grilla de tapas no se tocan', `${await completar({ pages: [pag(I(1))], failed: 0, total: 6, fondo: true })} | ${await completar({ pages: [pag(I(1))], failed: 0, total: 6, tapas: true, locked: true })}`,
     'igual que antes | igual que antes');
   fin();

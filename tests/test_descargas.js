@@ -760,9 +760,26 @@ const brief = (r) => `páginas=${r.pages} fallidas=[${r.failed}] archivos=[${r.f
     const OTRA_VEZ = 'HTTP 429: el sitio volvió a pedir esperar, sin decir cuánto';
     // `responde(ruta, vez, frenoPuesto)`: lo que contesta el sitio simulado a cada pedido ({ status } sin Retry-After,
     // { svg } o null: el JPG). `frenoPuesto` se cumple cuando el armador avisa la primera espera (después de poner el freno).
+    // (2.11.9) Espía del freno: cada vez que un Map anota un sitio con una hora (cualquier freno: el del armado, el de
+    // un pedido traer, el que pasa entre pedidos), queda en `puestos` con cuándo se puso, hasta cuándo y su orden
+    // entre los pedidos (el orden y no la hora: un 429 simulado contesta en el mismo milisegundo del pedido).
+    // Antes de cada prueba se vacía el freno que pasa entre pedidos, si la versión lo tiene.
     const conSitio = async (responde, fn) => {
-      const real = { fetch: globalThis.fetch, chrome: globalThis.chrome, ajustes: globalThis.MR_AJUSTES };
-      const llamadas = [], pedidos = [], vez = {};
+      const real = { fetch: globalThis.fetch, chrome: globalThis.chrome, ajustes: globalThis.MR_AJUSTES, set: Map.prototype.set, get: Map.prototype.get };
+      const llamadas = [], pedidos = [], vez = {}, puestos = [], mirados = [];
+      let orden = 0;
+      if (off.frenoEntrePedidos) off.frenoEntrePedidos.clear();
+      const esFreno = (k, v) => typeof k === 'string' && /^[\w.-]+(:\d+)?$/.test(k) && typeof v === 'number' && v > 1e12;
+      Map.prototype.set = function (k, v) {
+        if (esFreno(k, v)) puestos.push({ sitio: k, hasta: v, puesto: Date.now(), orden: ++orden });
+        return real.set.call(this, k, v);
+      };
+      // (y cada vez que se lo consulta: con eso se sabe que un pedido miró el freno mientras todavía estaba puesto)
+      Map.prototype.get = function (k) {
+        const v = real.get.call(this, k);
+        if (esFreno(k, v)) mirados.push({ sitio: k, hasta: v, hora: Date.now(), orden: ++orden });
+        return v;
+      };
       let avisar;
       const frenoPuesto = new Promise(r => { avisar = r; });
       globalThis.MR_AJUSTES = { ...A, esperaReintento: (i, ra, ahora, status, ritmo) => { llamadas.push(`${status}${ritmo && ritmo.espera429 != null ? ` (ritmo ${ritmo.espera429} s)` : ''}`); return 10; } };
@@ -770,7 +787,7 @@ const brief = (r) => `páginas=${r.pages} fallidas=[${r.failed}] archivos=[${r.f
       globalThis.fetch = async (u) => {
         const k = u.replace('https://s.com', '');
         vez[k] = (vez[k] || 0) + 1;
-        pedidos.push({ k, hora: Date.now() });
+        pedidos.push({ k, hora: Date.now(), orden: ++orden });
         const r = await responde(k, vez[k], frenoPuesto);
         if (r && r.status) return { ok: false, status: r.status, headers: { get: (h) => (/^retry-after$/i.test(h) && r.retryAfter != null ? r.retryAfter : null) } };
         const cuerpo = r && r.svg ? new TextEncoder().encode(r.svg) : Uint8Array.from(JPG_B);
@@ -779,39 +796,122 @@ const brief = (r) => `páginas=${r.pages} fallidas=[${r.failed}] archivos=[${r.f
       let res, error = '';
       try { res = await fn(); } catch (e) { error = e.message; }
       finally {
+        Map.prototype.set = real.set; Map.prototype.get = real.get;
         globalThis.fetch = real.fetch;
         if (real.ajustes === undefined) delete globalThis.MR_AJUSTES; else globalThis.MR_AJUSTES = real.ajustes;
         if (real.chrome === undefined) delete globalThis.chrome; else globalThis.chrome = real.chrome;
       }
-      return { res, error, llamadas, pedidos, vez };
+      return { res, error, llamadas, pedidos, vez, puestos, mirados };
     };
-    const despues = (ms, que) => (ms >= 8 ? 'después del freno' : `antes de que se fuera el freno (${ms} ms después del ${que})`);
+    // (2.11.9) La medición: el freno de ese sitio puesto antes del pedido (el más largo), y si el pedido salió en ese
+    // momento o después. 2 ms de margen: los temporizadores de Node se pueden adelantar un milisegundo contra Date.now().
+    const MARGEN = 2;
+    const frenoAntes = (s, p, sitio = 's.com') => s.puestos.filter(f => f.sitio === sitio && f.orden < p.orden).reduce((a, f) => (!a || f.hasta > a.hasta ? f : a), null);
+    const respetaFreno = (s, p, sitio) => { const f = p && frenoAntes(s, p, sitio); return !p ? 'nunca' : !f ? 'sin un freno puesto antes' : p.hora >= f.hasta - MARGEN ? 'en el momento del freno o después' : `${f.hasta - p.hora} ms antes de que se fuera el freno`; };
+    const conPedidosLibres = (s, sitio = 's.com') => {      // ningún pedido a ese sitio salió con el freno puesto
+      const mal = s.pedidos.filter(p => !/^https?:/.test(p.k)).filter(p => { const f = frenoAntes(s, p, sitio); return f && p.hora < f.hasta - MARGEN; });
+      return mal.length ? `salieron con el freno puesto: ${mal.map(p => p.k).join(', ')}` : 'ningún pedido salió con el freno puesto';
+    };
+    const ocho = (ms) => (ms >= 8 ? '8 ms o más' : `${ms} ms`);
+    // Que la medición no pase sin medir nada: entre `desde` (una hora) y el pedido, alguien consultó el freno de ese
+    // sitio y todavía faltaban más de MARGEN ms. Si el pedido llegara cuando el freno ya se había ido, con freno o sin
+    // él daría lo mismo: así falla en vez de pasar.
+    const miroConFreno = (s, p, desde, sitio = 's.com') => (p && s.mirados.some(g => g.sitio === sitio && g.hora >= desde && g.orden < p.orden && g.hasta - g.hora > MARGEN)
+      ? 'antes de pedirla se miró el freno, todavía puesto' : 'no se miró el freno con el freno puesto antes de pedirla (sin freno, o llegó tarde: no se midió nada)');
 
-    // 1) traer pide de a una: la 1.ª dirección responde 429 sin cabecera siempre. Espera, al segundo 429 se da por
-    // vencida y el freno queda puesto: la 2.ª no se pide hasta que se va. (Hasta la 2.11.7, la 1.ª se pedía 4 veces
-    // y la 2.ª salía enseguida detrás del último 429.)
-    const t1 = await conSitio((k) => (k === '/cap/1.jpg' ? { status: 429 } : null),
-      () => off.traer(['https://s.com/cap/1.jpg', 'https://s.com/cap/2.jpg'], { ritmo: { espera429: 7 } }));
+    // 1) traer, y el freno que pasa de un pedido al siguiente (2.11.9): la 1.ª dirección responde 429 sin cabecera,
+    // espera, al segundo se da por vencida y pone el freno. El pedido siguiente (otro traer, como el número que sigue
+    // en extenderSecuencia) no pide su dirección hasta que el freno se va. La medición principal es contra el freno
+    // que se puso (el espía); los 8 ms desde el último 429, la secundaria. (En la 2.11.8 esta prueba tenía las dos
+    // direcciones en un mismo traer; desde la 2.11.9 la 2.ª ya no se pide: ver el corte, abajo. Y en la 2.11.8 el
+    // freno moría con el pedido: la 2.ª del pedido siguiente salía enseguida.)
+    const t1 = await conSitio((k) => (k === '/cap/1.jpg' ? { status: 429 } : null), async () => [
+      await off.traer(['https://s.com/cap/1.jpg'], { ritmo: { espera429: 7 } }),
+      await off.traer(['https://s.com/cap/2.jpg'], { ritmo: { espera429: 7 } })]);
     const ultimo429 = t1.pedidos.filter(p => p.k === '/cap/1.jpg').pop(), la2 = t1.pedidos.find(p => p.k === '/cap/2.jpg');
-    eq('traer: la 1.ª dirección responde 429 sin cabecera; al segundo se da por vencida y la 2.ª, del mismo sitio, no se pide hasta que el freno se va; esperaReintento recibe el ritmo (2.11.8)',
-      `la 1.ª: ${(t1.res && t1.res[0] && t1.res[0].error) || t1.error || 'salió'} · pedidos: la 1.ª ${t1.vez['/cap/1.jpg']}, la 2.ª ${t1.vez['/cap/2.jpg'] || 0} · la 2.ª se pidió ${la2 ? despues(la2.hora - ultimo429.hora, 'último 429') : 'nunca'} · la 2.ª: ${(t1.res && t1.res[1] && t1.res[1].tipo) || '?'} · esperaReintento recibió: ${t1.llamadas.join(', ')}`,
-      `la 1.ª: ${OTRA_VEZ} · pedidos: la 1.ª 2, la 2.ª 1 · la 2.ª se pidió después del freno · la 2.ª: jpg · esperaReintento recibió: 429 (ritmo 7 s), 429 (ritmo 7 s)`);
+    eq('traer, el freno que pasa: el 1.º pedido se da por vencida al segundo 429 sin cabecera; el 2.º no pide su dirección, del mismo sitio, hasta que se va el freno que dejó el 1.º; esperaReintento recibe el ritmo (2.11.9)',
+      `el 1.º: ${t1.error || (t1.res[0][0].error || t1.res[0][0].tipo)} · el 2.º: ${t1.error ? '' : (t1.res[1][0].tipo || t1.res[1][0].error)} · pedidos: la 1.ª ${t1.vez['/cap/1.jpg']}, la 2.ª ${t1.vez['/cap/2.jpg'] || 0} · ${miroConFreno(t1, la2, ultimo429 ? ultimo429.hora : 0)} · la 2.ª se pidió ${respetaFreno(t1, la2)} (${la2 && ultimo429 ? ocho(la2.hora - ultimo429.hora) : '?'} después del último 429) · esperaReintento recibió: ${t1.llamadas.join(', ')}`,
+      `el 1.º: ${OTRA_VEZ} · el 2.º: jpg · pedidos: la 1.ª 2, la 2.ª 1 · antes de pedirla se miró el freno, todavía puesto · la 2.ª se pidió en el momento del freno o después (8 ms o más después del último 429) · esperaReintento recibió: 429 (ritmo 7 s), 429 (ritmo 7 s)`);
 
     // 2) desdeSvg: la página 2 es un SVG que trae su imagen por dirección, y llega cuando el freno ya está puesto (la 1
     // recibió un 429 sin cabecera). El pedido de esa imagen espera el freno del armado; ella también recibe un 429 la
-    // primera vez, y su espera lleva el ritmo.
+    // primera vez, y su espera lleva el ritmo. (2.11.9) La medición principal, contra el freno que se puso (el espía):
+    // el pedido de la imagen salió en ese momento o después, y ningún pedido salió con el freno puesto. Para que la
+    // prueba diga algo, el SVG tiene que llegar con el freno todavía puesto (si llegara después, sin freno también
+    // pasaría): eso también se mira. Los 8 ms desde el 429, la secundaria.
     const SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="420" height="640"><image href="https://s.com/cap/img/2.jpg" width="420" height="640"/></svg>';
-    let t429 = 0;
+    let t429 = 0, tSvg = 0;
     const s2 = await conSitio(async (k, n, frenoPuesto) => {
       if (k === '/cap/1.jpg' && n === 1) { t429 = Date.now(); return { status: 429 }; }
-      if (k === '/cap/2.svg') { await frenoPuesto; return { svg: SVG }; }
+      if (k === '/cap/2.svg') { await frenoPuesto; tSvg = Date.now(); return { svg: SVG }; }
       if (k === '/cap/img/2.jpg' && n === 1) return { status: 429 };
       return null;
     }, () => cargar(['https://s.com/cap/1.jpg', 'https://s.com/cap/2.svg'], { jobId: 'j', wantPdf: false, ritmo: { espera429: 7 } }));
     const img = s2.pedidos.find(p => p.k === '/cap/img/2.jpg');
-    eq('desdeSvg: el SVG de la página 2 trae su imagen por dirección y llega con el freno puesto; el pedido de esa imagen espera el freno del armado, y su espera lleva el ritmo (2.11.8)',
-      `${s2.error || `${s2.res.pages.filter(Boolean).length} de 2 (la 2: ${s2.res.pages[1] ? s2.res.pages[1].ext : 'falta'})`} · la imagen del SVG se pidió ${img ? despues(img.hora - t429, '429') : 'nunca'}, ${s2.vez['/cap/img/2.jpg'] || 0} veces · esperaReintento recibió: ${s2.llamadas.join(', ')}`,
-      '2 de 2 (la 2: jpg) · la imagen del SVG se pidió después del freno, 2 veces · esperaReintento recibió: 429 (ritmo 7 s), 429 (ritmo 7 s)');
+    const del429 = s2.puestos.find(f => f.sitio === 's.com');
+    eq('desdeSvg: el SVG de la página 2 trae su imagen por dirección y llega con el freno puesto; el pedido de esa imagen sale en el momento del freno o después, y su espera lleva el ritmo (2.11.9: medido contra el freno)',
+      `${s2.error || `${s2.res.pages.filter(Boolean).length} de 2 (la 2: ${s2.res.pages[1] ? s2.res.pages[1].ext : 'falta'})`} · el SVG llegó ${del429 && tSvg < del429.hasta ? 'con el freno puesto' : 'sin el freno puesto (la prueba no mediría nada)'} · ${miroConFreno(s2, img, tSvg)} · la imagen del SVG se pidió ${respetaFreno(s2, img)} (${img ? ocho(img.hora - t429) : '?'} después del 429), ${s2.vez['/cap/img/2.jpg'] || 0} veces · ${conPedidosLibres(s2)} · esperaReintento recibió: ${s2.llamadas.join(', ')}`,
+      '2 de 2 (la 2: jpg) · el SVG llegó con el freno puesto · antes de pedirla se miró el freno, todavía puesto · la imagen del SVG se pidió en el momento del freno o después (8 ms o más después del 429), 2 veces · ningún pedido salió con el freno puesto · esperaReintento recibió: 429 (ritmo 7 s), 429 (ritmo 7 s)');
+
+    // ── (2.11.9) La tanda corta cuando una dirección se da por vencida por un 429, y el freno pasa entre pedidos ──
+    if (process.env.FORZAR || VER[0] > 2 || (VER[0] === 2 && (VER[1] > 11 || (VER[1] === 11 && VER[2] >= 9)))) {
+      const NO_PEDIDA = 'no se pidió: el sitio pidió esperar';
+      const como = (res) => (Array.isArray(res) ? res.map((x, i) => `${i + 1} ${x.tipo || (x.error === NO_PEDIDA ? 'no pedida' : x.error)}${x.esperar ? ' (esperar)' : ''}`).join(' | ') : String(res));
+      // Cinco direcciones del mismo sitio: la 1.ª recibe 429 sin cabecera dos veces y se da por vencida; las otras
+      // cuatro no se piden, y vuelven en su lugar, en el mismo orden, marcadas
+      const c1 = await conSitio((k) => (k === '/cap/1.jpg' ? { status: 429 } : null),
+        () => off.traer([1, 2, 3, 4, 5].map(n => `https://s.com/cap/${n}.jpg`), { ritmo: { espera429: 7 } }));
+      eq('traer, el corte: cinco direcciones del mismo sitio; la 1.ª recibe 429 sin cabecera dos veces → dos pedidos en total, y las otras cuatro vuelven en su lugar como no pedidas, con esperar (2.11.9)',
+        `${c1.error || como(c1.res)} · pedidos: ${c1.pedidos.length} (a las otras cuatro: ${[2, 3, 4, 5].reduce((a, n) => a + (c1.vez[`/cap/${n}.jpg`] || 0), 0)})`,
+        `1 ${OTRA_VEZ} (esperar) | 2 no pedida (esperar) | 3 no pedida (esperar) | 4 no pedida (esperar) | 5 no pedida (esperar) · pedidos: 2 (a las otras cuatro: 0)`);
+      // Una de otro sitio, después del corte, sí se pide
+      const c2 = await conSitio((k) => (k === '/cap/1.jpg' ? { status: 429 } : null),
+        () => off.traer(['https://s.com/cap/1.jpg', 'https://s.com/cap/2.jpg', 'https://otro.com/cap/3.jpg', 'https://s.com/cap/4.jpg']));
+      eq('  una dirección de otro sitio, después del corte, sí se pide (y las del sitio cortado siguen sin pedirse)',
+        `${c2.error || como(c2.res)} · pedidos a otro.com: ${c2.vez['https://otro.com/cap/3.jpg'] || 0}`,
+        `1 ${OTRA_VEZ} (esperar) | 2 no pedida (esperar) | 3 jpg | 4 no pedida (esperar) · pedidos a otro.com: 1`);
+      // Un 503 que agota sus esperas no corta: la siguiente del mismo sitio se pide
+      const FR = +(fs.readFileSync(path.join(dirExt, 'offscreen.js'), 'utf8').match(/const FETCH_RETRIES = (\d+)/) || [])[1];
+      const W5 = +(fs.readFileSync(path.join(dirExt, 'offscreen.js'), 'utf8').match(/const WAIT_RETRIES = (\d+)/) || [])[1];
+      const c3 = await conSitio((k) => (k === '/cap/1.jpg' ? { status: 503, retryAfter: '1' } : null),
+        () => off.traer(['https://s.com/cap/1.jpg', 'https://s.com/cap/2.jpg']));
+      eq(`  un 503 que agota sus esperas no corta ("estoy ocupado"): la 1.ª queda en falla (${1 + W5 + FR} pedidos) y la siguiente del mismo sitio se pide (como antes)`,
+        `${c3.error || como(c3.res).replace(/ \(esperar\)/g, '')} · pedidos: la 1.ª ${c3.vez['/cap/1.jpg']}, la 2.ª ${c3.vez['/cap/2.jpg'] || 0}`,
+        `1 HTTP 503 | 2 jpg · pedidos: la 1.ª ${1 + W5 + FR}, la 2.ª 1`);
+      // y la que quedó en falla por un 429 o un 503 lleva `esperar` y su código: no se sabe si existe (lo usa content.js)
+      eq('  la que quedó en falla por un 503 o un 429 vuelve con esperar y su código (no se sabe si existe), y una que no es una imagen, sin esperar (2.11.9)',
+        `${c3.error || `503: ${!!c3.res[0].esperar} ${c3.res[0].status}`} · 429: ${c1.error || `${!!c1.res[0].esperar} ${c1.res[0].status}`} · ${await (async () => { const n = await conSitio(() => ({ status: 404 }), () => off.traer(['https://s.com/cap/9.jpg'])); return n.error || `404: ${!!n.res[0].esperar}`; })()}`,
+        '503: true 503 · 429: true 429 · 404: false');
+
+      // El freno que pasa entre pedidos se poda: lo vencido, al leer y al escribir; y a lo sumo FRENO_TOPE sitios (si se
+      // pasa, se descartan los escritos hace más tiempo)
+      if (off.frenoEntrePedidos && off.anotarFreno) {
+        const F = off.frenoEntrePedidos, ahora = Date.now();
+        F.clear();
+        off.anotarFreno('viejo.com', ahora - 1);                                  // ya vencido: se poda al escribir el siguiente
+        for (let i = 0; i < 60; i++) off.anotarFreno(`s${i}.com`, ahora + 60000 + i);
+        const tras60 = `${F.size} sitios, del ${[...F.keys()][0]} al ${[...F.keys()].pop()}, el vencido ${F.has('viejo.com') ? 'sigue' : 'se podó'}`;
+        off.anotarFreno('s10.com', ahora + 1);                                     // reescribirlo lo pasa al final (y queda el máximo)
+        off.anotarFreno('s60.com', ahora + 60100);
+        const reescrito = `${F.has('s10.com') ? 's10 sigue' : 's10 se fue'} (hasta ${F.get('s10.com') - ahora}), ${F.has('s11.com') ? 's11 sigue' : 's11 se fue'}`;
+        F.set('vence.com', Date.now() + 20);
+        await wait(40);
+        off.frenoHasta();                                                          // leer también poda
+        eq(`  el freno que pasa entre pedidos se poda: lo vencido al escribir y al leer, y a lo sumo ${off.FRENO_TOPE} sitios (se descartan los escritos hace más tiempo; reescribir uno lo pasa al final)`,
+          `${tras60} · ${reescrito} · el que venció mientras tanto ${F.has('vence.com') ? 'sigue' : 'se podó al leer'}`,
+          '50 sitios, del s10.com al s59.com, el vencido se podó · s10 sigue (hasta 60010), s11 se fue · el que venció mientras tanto se podó al leer');
+        F.clear();
+      } else eq('  el freno que pasa entre pedidos se poda (2.11.9)', 'esta versión no tiene freno entre pedidos', '(frenoEntrePedidos y anotarFreno)');
+
+      // El service worker no cierra el documento offscreen mientras dura ese freno (vive ahí): lo cierra después
+      const ahoraSw = Date.now();
+      const sw9 = setup({ build: (m) => (m.action === 'traer' ? { ok: true, r: [], frenoHasta: ahoraSw + 300 } : { ok: true, pages: 1, failed: [], files: [] }) });
+      await Promise.race([pedido(sw9, { action: 'traerImagenes', urls: ['https://s.com/1.jpg'] }), wait(500)]);
+      const cerradoEnseguida = sw9.closed;
+      await wait(700);
+      eq('  el service worker no cierra el documento offscreen mientras dura el freno de la verificación (frenoHasta): lo cierra después, solo',
+        `al contestar: ${cerradoEnseguida ? 'cerrado' : 'abierto'} · a los 0,7 s: ${sw9.closed ? 'cerrado' : 'abierto'}`, 'al contestar: abierto · a los 0,7 s: cerrado');
+    }
 
     // 3) El ritmo, del pedido del service worker a cada fetchRetry: build → loadAll → fetchRetry → esperaReintento
     const s3 = await conSitio((k, n) => (k === '/cap/1.jpg' && n === 1 ? { status: 429 } : null),
