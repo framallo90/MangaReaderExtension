@@ -4,7 +4,7 @@ Explora una página web por niveles (títulos → capítulos → páginas) y gua
 
 Todo corre en tu máquina: no hay servidor ni cuenta. Es independiente de la extensión de Chrome y usa su mismo código para detectar páginas, armar nombres y generar los archivos.
 
-**Estado: versión 0.12.2.** Funciona de punta a punta sobre los sitios de prueba. Los cambios de cada versión están en las [Actualizaciones](../README.md#actualizaciones) del README principal.
+**Estado: versión 0.12.3.** Funciona de punta a punta sobre los sitios de prueba. Los cambios de cada versión están en las [Actualizaciones](../README.md#actualizaciones) del README principal.
 
 ## Cómo abrirlo
 
@@ -270,6 +270,7 @@ node tests/proxy-real.js https://one-piece-fans2.com/manga/es/todos/1104 --codig
 - **Un listado que carga al bajar** se recorre hasta 30 pantallas. Si seguía creciendo, avisa que puede faltar algo.
 - **No guarda páginas protegidas** (las que un sitio entrega cifradas): en esos casos dice que no encontró páginas.
 - **El total de un capítulo sale del lector** (0.12.0, fase 2: "1 / 18", "Página 3 de 18", "18 páginas", un desplegable de páginas, `data-total`). Si el sitio lo dice en otro lado (en la página de la serie, en un texto largo), no se sabe: cuenta las que juntó más las que la página no llegó a cargar.
+- **Al probar si existe una secuencia de páginas** (la primera, la del medio y la última, antes de usarla), el programa pide con la sesión de las páginas, sin freno ni ritmo: si el sitio contesta 429, no espera ni deja de pedirle, y no distingue "no existe" de "el sitio pidió esperar". La extensión sí, desde la 2.11.9 (deja de pedirle a ese sitio, la espera pasa a la prueba siguiente y el diálogo lo dice).
 - **Un PDF incompleto no reusa sus páginas al completarlo:** se completa con lo que haya en el crudo y lo demás se vuelve a pedir (las imágenes de un PDF no siempre son las originales). Un CBZ o una carpeta de imágenes, sí.
 - **En Google Drive, revisar un archivo es bajarlo entero** la primera vez. Después se recuerda mientras no cambie su tamaño ni su fecha: un archivo cambiado por dentro sin que cambie ninguna de las dos se sigue dando por revisado.
 - **Una imagen cortada dentro de un CBZ que no armó el programa no se ve** al revisar: el CRC dice que está como se guardó. En una carpeta de imágenes sí (0.12.0, fase 2: se mira el final de cada JPEG y PNG). Los formatos que no dicen dónde terminan (GIF, AVIF) no se miran.
@@ -311,7 +312,7 @@ node tests/proxy-real.js https://one-piece-fans2.com/manga/es/todos/1104 --codig
 npm run prueba
 ```
 
-Corren dentro de Electron contra un sitio de prueba servido en la máquina, y tardan 16 min 51 s (la 0.12.2, el 08-12-2026; la 0.12.1, 16 min 36 s; la 0.12.0 con la fase 2, 16 min 39 s; antes de la fase 2, con 413, 15 min 16 s; antes de su segunda revisión, con 381, 14 min 23 s; la 0.11.4, con 313, 12 min 28 s; la 0.11.3, con 310, 12 min 27 s; la 0.11.2, con 306, 12 min 20 s; la 0.11.1, con 292, 10 min 42 s; la 0.10.4, con 234, 7 min 46 s). Son 432 comprobaciones:
+Corren dentro de Electron contra un sitio de prueba servido en la máquina, y tardan 16 min 48 s (la 0.12.3, el 08-12-2026; la 0.12.2, 16 min 51 s; la 0.12.1, 16 min 36 s; la 0.12.0 con la fase 2, 16 min 39 s; antes de la fase 2, con 413, 15 min 16 s; antes de su segunda revisión, con 381, 14 min 23 s; la 0.11.4, con 313, 12 min 28 s; la 0.11.3, con 310, 12 min 27 s; la 0.11.2, con 306, 12 min 20 s; la 0.11.1, con 292, 10 min 42 s; la 0.10.4, con 234, 7 min 46 s). Son 432 comprobaciones:
 
 - **Explorar:** portada, catálogo paginado, directorio que carga al bajar, serie y capítulo.
 - **Portada con tapas:** que no pase por capítulo (y que un capítulo con tapas al final lo siga siendo), que cada título traiga su tapa y que la miniatura se pida con el Referer del sitio.
