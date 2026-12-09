@@ -4,8 +4,8 @@ Dos herramientas para guardar capítulos de manga y cómics como **PDF**, **CBZ*
 
 | | Qué es | Versión | Dónde está |
 |---|---|---|---|
-| 🧩 **La extensión** | Se usa desde Chrome, sobre la página que tenés abierta | 2.11.7 | `manga-reader-ext(ver 08-12-2026-2)/manga-reader-ext` |
-| 🖥 **El programa** | Aplicación de escritorio: pegás una dirección y explorás lo que hay | 0.12.1 | `programa/` |
+| 🧩 **La extensión** | Se usa desde Chrome, sobre la página que tenés abierta | 2.11.8 | `manga-reader-ext(ver 08-12-2026-3)/manga-reader-ext` |
+| 🖥 **El programa** | Aplicación de escritorio: pegás una dirección y explorás lo que hay | 0.12.2 | `programa/` |
 
 Funcionan por separado y comparten el mismo código para detectar páginas, armar nombres y generar los archivos. Son de uso personal, están en español y todo corre en tu máquina, sin servidor.
 
@@ -29,10 +29,10 @@ JavaScript plano (Manifest V3), sin dependencias ni compilación.
 | 🧭 **Adaptadores por sitio** | Donde el filtro no acierta, le decís con selectores CSS dónde están las páginas, y lo probás antes de guardarlo |
 | 🪟 **Lectores en un iframe** | Encuentra las páginas aunque estén en un marco aparte, incluso de otro sitio |
 | 📖 **Lectores de una página por vez** | Si el lector dice cuántas páginas tiene ("1 / 18") y muestra una sola, junta las que faltan: de la lista que trae la página, recorriendo el lector con "Siguiente" (y lo deja en la primera página) o armando la secuencia (`001.jpg`, `?p=`) que verifica antes de usar. Una imagen suelta (`…/01.jpg`) da el listado de su carpeta. Si faltan, lo dice: "el lector dice 18 y encontré 12"; también se cargan a mano (carpeta, total, desde y hasta) |
-| 🛡 **Lo que llega mal** | Una imagen que el sitio frena (429, 503) se vuelve a pedir hasta 3 veces con lo que pida (hasta 2 minutos). Si no dice cuánto: con un 429, un minuto cada vez, sin pedirle otra imagen a ese sitio mientras tanto; con un 503, 2, 4 y 8 segundos. Una cortada se vuelve a pedir y, si el sitio la sirve así, va anotada; una página de error no entra. Lo que se arma se vuelve a leer antes de darlo por bueno, y lo incompleto lleva " (incompleto)" en el nombre |
+| 🛡 **Lo que llega mal** | Una imagen que el sitio frena (429, 503) se vuelve a pedir hasta 3 veces con lo que pida (hasta 2 minutos). Si no dice cuánto: con un 429, un minuto (se cambia en las opciones), sin pedirle otra imagen a ese sitio mientras tanto, y si la misma imagen vuelve a recibir un 429 se da por vencida y dice por qué; con un 503, 2, 4 y 8 segundos. Una cortada se vuelve a pedir y, si el sitio la sirve así, va anotada; una página de error no entra. Lo que se arma se vuelve a leer antes de darlo por bueno, y lo incompleto lleva " (incompleto)" en el nombre |
 | 🎨 **Páginas dibujadas de fondo** | Lectores que no usan `<img>` y pintan cada página como fondo (CSS, `image-set()`, SVG): toma las de una misma serie, en orden, y lo dice ("páginas dibujadas de fondo"). Las tapas de otras cosas alrededor no se ofrecen como si fueran el capítulo |
 | ⏯ **Cola del lote** | Queda guardada: si se corta o algo falla, se reanuda o se reintenta. El ícono muestra el avance y al terminar llega una notificación, con botones para reintentar lo que falló (por el mismo camino que el botón del diálogo) y abrir la carpeta |
-| 🐢 **Ritmo** | Pausa entre capítulos, descansos y espera automática cuando el sitio responde "esperá" (429 o 503), con la página de un capítulo o con sus imágenes (también las que carga la página: el capítulo no se guarda a medias): lo que el sitio pida (con tope de un minuto), o un minuto si no dice cuánto. Es la misma regla que usa el programa |
+| 🐢 **Ritmo** | Pausa entre capítulos, descansos y espera automática cuando el sitio responde "esperá" (429 o 503), con la página de un capítulo o con sus imágenes (también las que carga la página: el capítulo no se guarda a medias): lo que el sitio pida (con tope de un minuto), o un minuto si no dice cuánto (ese minuto se cambia en las opciones, de 0 a 600 segundos, y vale también para cada imagen). Es la misma regla que usa el programa |
 | ⌨️ **Teclado** | Los diálogos se usan sin mouse: Tab, flechas entre las miniaturas, espacio para incluir o quitar |
 | 🗂 **Nombre y carpetas automáticos** | `Serie/Saga/Serie 0012`, con ceros adelante para que ordenen bien. Se cambia con una plantilla (`{serie}/{volumen}/{serie} {numero}`) |
 | ✔ **Registro de guardados** | Avisa lo que ya guardaste, lo saltea en los lotes y muestra los capítulos que te faltan |
@@ -150,6 +150,7 @@ En las páginas que parecen un capítulo aparece una burbuja 💾.
 - **Mis sitios:** pegar la lista, y agregar, editar o quitar de a uno.
 - **Sitios donde la burbuja no aparece.**
 - **Cómo se guardan los archivos:** la plantilla del nombre y las carpetas.
+- **Ritmo de las descargas:** pausa entre capítulos, descansos, imágenes a la vez y cuánto esperar cuando el sitio dice "esperá" (429) sin decir cuánto (60 segundos de fábrica; con 0 reintenta enseguida).
 
 ### Plantilla de nombres
 
@@ -272,6 +273,21 @@ Lo que todavía le falta y cómo está armado: [programa/README.md](programa/REA
 
 Lo más nuevo arriba. El historial completo de la extensión está en la sección 15 de [DOCUMENTACION.md](DOCUMENTACION.md).
 
+### 08-12-2026 · Programa 0.12.2 y extensión 2.11.8: lo que quedó alrededor del 429
+
+La carpeta de la extensión es `manga-reader-ext(ver 08-12-2026-3)`. El detalle está al final de la sección 16.19 de [DOCUMENTACION.md](DOCUMENTACION.md).
+
+- **La verificación de direcciones respeta el freno:** cuando la extensión prueba si una secuencia de páginas existe (la primera, la del medio y la última), si el sitio pide esperar con una, la siguiente no sale antes. Y la imagen que una página SVG trae por dirección espera el mismo freno que las demás del capítulo.
+- **El minuto que se espera ante un 429 sin decir cuánto se cambia en las opciones** (⚙️ → Ritmo de las descargas, de 0 a 600 segundos; 60 si no tocás nada, con 0 reintenta enseguida) y vale igual para el lote y para cada imagen. Antes el lote lo respetaba y las imágenes no, y no había dónde cambiarlo.
+- **Si la misma imagen vuelve a recibir un 429 sin decir cuánto, se da por vencida** y dice por qué ("el sitio volvió a pedir esperar, sin decir cuánto"): una espera de un minuto por imagen en vez de tres. Si el sitio dice cuánto, se respeta hasta 3 veces como antes; con un 503 no cambió nada.
+- **Probado sobre lo commiteado** (`35c36ce`):
+  - las 665 comprobaciones de Node de la extensión (eran 653), con la plomería del freno en la verificación y en el SVG, el ritmo hasta cada pedido y una prueba de punta a punta contra un servidor de verdad en la máquina (la imagen responde 429 sin decir cuánto, se espera, y sale entera);
+  - contra la 2.11.7 fallan 10 en Node (las nuevas y las dos que cambiaron de regla) y 3 en el navegador (ahí la imagen esperó 60 segundos en vez de los 2 del ritmo guardado);
+  - las 432 del programa y su sección "encontrar las páginas" sola (18);
+  - en el navegador, las ocho tandas de a una: 321 de 321 (eran 318);
+  - el instalador, armado desde el commit, instalado en otra carpeta y probado ahí (lo tocado leído del paquete instalado, con las pruebas de Node de la espera y del freno corridas sobre esos archivos; encontrar las páginas, no perder trabajo, cortar). El paquete es igual byte a byte al commit; al final se desinstaló y Windows quedó sin nada del programa.
+- **Sigue abierto:** contra un sitio que contesta 429 a todo, la verificación tarda unos 2 minutos por dirección (coordinado, pero largo); el freno no pasa de un pedido de verificación al siguiente; la verificación del programa no tiene freno; el programa no tiene el ajuste del ritmo (usa siempre 60 segundos).
+
 ### 08-12-2026 · Programa 0.12.1 y extensión 2.11.7: el 429 en las imágenes
 
 La carpeta de la extensión es `manga-reader-ext(ver 08-12-2026-2)`. El detalle está al final de la sección 16.19 de [DOCUMENTACION.md](DOCUMENTACION.md).
@@ -284,7 +300,7 @@ La carpeta de la extensión es `manga-reader-ext(ver 08-12-2026-2)`. El detalle 
   - las 432 del programa, y su sección "encontrar las páginas" sola (18);
   - en el navegador, de nuevo las tres tandas que en la fase 2 habían corrido antes del último arreglo: 83 de 83;
   - el instalador, armado desde el commit, instalado en otra carpeta y probado ahí (la espera y el freno leídos del paquete instalado, encontrar las páginas, no perder trabajo, cortar). El paquete es igual byte a byte al commit; al final se desinstaló y Windows quedó sin nada del programa.
-- **Sigue abierto:** ninguna prueba del navegador ni del programa manda un 429 sin cabecera a una imagen (con la regla nueva tardaría tres minutos por imagen); el valor guardado `ritmo.espera429` (no tiene casilla en las opciones; las pruebas lo usan para acortar el freno del lote) no cambia esta espera, que es siempre la de fábrica.
+- **Quedaba abierto** que ninguna prueba del navegador ni del programa mandaba un 429 sin cabecera a una imagen (con la regla nueva tardaría tres minutos por imagen): lo cerró la 2.11.8.
 
 ### 08-12-2026 · Programa 0.12.0, fase 2, y extensión 2.11.6: encontrar las páginas
 
