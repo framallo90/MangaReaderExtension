@@ -10,10 +10,11 @@
 const ajustes = require('../generado/ajustes.js');
 
 // `esperar`: { status, retryAfter } (lo que traen los errores de la página y del armador).
+// `ritmo` (0.12.4): el de Ajustes; sin cabecera se frena lo que diga su espera429 (de 0 a 600 s; sin ritmo, un minuto).
 // Devuelve milisegundos; 0 = no frena.
-function frenoDe(esperar, ahora = Date.now()) {
+function frenoDe(esperar, ahora = Date.now(), ritmo) {
   if (!esperar) return 0;
-  return ajustes.esperaDelSitio(esperar.retryAfter, undefined, ahora);
+  return ajustes.esperaDelSitio(esperar.retryAfter, ritmo, ahora);
 }
 
 module.exports = { frenoDe };

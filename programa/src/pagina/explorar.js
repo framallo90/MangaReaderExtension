@@ -8,6 +8,8 @@
   // (0.12.0, fase 2) Pide de verdad unas imágenes, para verificar una secuencia armada con el molde (la usa
   // verificarSecuencia, de la extensión): las pide el proceso principal con la sesión de las páginas (sus cookies,
   // y el proxy de prueba si lo hay) y el Referer de esta página. [{ url, tipo, firma } | { url, error }]
+  // (0.12.4) Lo que contesta va tal cual, con `esperar` (y `status`) en las que no se pudieron probar porque el sitio
+  // pidió esperar: con eso verificarSecuencia, extenderSecuencia y completarPaginas cortan y lo dicen.
   async function traerImagenes(urls) {
     return require('electron').ipcRenderer.invoke('pagina:traer', { urls: [...urls].slice(0, 20), pagina: location.href });
   }
@@ -22,8 +24,9 @@
       const u = imgUrl(img);
       if (u && !orden.includes(u) && (buenas.includes(u) || (r.faltantes || []).includes(u))) orden.push(u);
     }
+    // (0.12.4) esperoAlVerificar: las que faltan para el total no se pudieron probar porque el sitio pidió esperar
     return { total: r.total || 0, totalCambio: r.totalCambio || null, como: r.como || '', faltantesUrls: r.faltantes || [],
-             enOrden: r.como ? buenas : [...orden, ...buenas.filter(u => !orden.includes(u))] };
+             enOrden: r.como ? buenas : [...orden, ...buenas.filter(u => !orden.includes(u))], esperoAlVerificar: !!r.esperoAlVerificar };
   }
   // El texto de un elemento, con un espacio entre sus partes. textContent pega lo que está en
   // bloques distintos ("<h4>El viaje</h4><span>Grupo A</span>" daría "El viajeGrupo A").

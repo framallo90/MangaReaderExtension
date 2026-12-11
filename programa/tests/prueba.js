@@ -1471,6 +1471,129 @@ module.exports = async function probar(api) {
         'Borré el de 3 capítulos (N). · vacío');
       await en(`document.querySelector('#ajustes').open = false`);
 
+      // 5. (0.12.4) El freno de la verificación de direcciones: pagina:traer es el traer de la extensión (api.traer es lo
+      // mismo que contesta pagina:traer, sin una ventana de página), el freno vive en el proceso principal, pasa de un
+      // pedido al siguiente y llega al armado y vuelve; el campo de Ajustes, y lo que dicen el panel y la cola.
+      {
+        const T = tapas.url, LT = tapas.lectores;                     // (otro sitio de prueba: otro host)
+        const ritmoDeAntes = api.config().ritmo;
+        const NO_PEDIDA = 'no se pidió: el sitio pidió esperar';
+        const como = (res) => (Array.isArray(res) ? res.map((x, i) => `${i + 1} ${x.tipo || (x.error === NO_PEDIDA ? 'no pedida' : x.error)}${x.esperar ? ` (esperar${x.status ? ' ' + x.status : ''})` : ''}`).join(' | ') : String(res));
+        const img = (base, caso, n, k) => `${base}/lec/img/${caso}/${n}/${k}.jpg`;
+        const al = (est, caso, n, k) => est.armador[`/lec/img/${caso}/${n}/${k}.jpg`] || 0;          // (pedidos con "Accept: image/*")
+        const horas = (est, caso, n, k) => est.horas?.[`/lec/img/${caso}/${n}/${k}.jpg`] || [];
+        const host = new URL(S).host;
+        // (desde el último 429 hasta el pedido; sin ese 429 —la dirección se pidió una sola vez, sin espera ni corte— no hay de dónde medir)
+        const gap = (a, b) => (b == null ? 'nunca' : a == null ? 'sin un segundo 429 del que medir (la dirección se pidió una sola vez: sin espera ni corte)' : b - a >= 900 ? '0,9 s o más después del último 429' : `${b - a} ms después del último 429`);
+
+        // El campo de Ajustes: la espera ante un "esperá" sin decir cuánto, con la normalización de la extensión (0 a 600)
+        const ajuste = (v) => en(`(() => { const e = document.querySelector('#ajEspera429'); if (!e) return '(no está el campo)';
+          if (${JSON.stringify(v)} === 'defecto') document.querySelector('#ajRitmoDefecto').click(); else { e.value = ${JSON.stringify(v)}; e.dispatchEvent(new Event('change')); }
+          return 'ok'; })()`);
+        const campo = () => en(`(document.querySelector('#ajEspera429') || {}).value ?? '(no está el campo)'`);
+        const guardado = () => { const r = api.config().ritmo; return r ? `${r.espera429}; los otros cuatro: ${r.pausa} ${r.descansoCada} ${r.descansoSeg} ${r.concurrencia}` : '(sin ritmo)'; };
+        const enAjustes = [`al abrir: ${await campo()}`];
+        for (const [v, que] of [['900', '900'], ['7', '7'], ['', 'vacío'], ['defecto', '"Volver al de siempre"']]) {
+          const vez = await ajuste(v);
+          if (vez === 'ok') { await hasta(`document.querySelector('#ajRitmoMsg').textContent !== ''`, 'el ritmo guardado'); await new Promise(r => setTimeout(r, 100)); }
+          enAjustes.push(`${que} → ${vez === 'ok' ? `${await campo()} (guardado: ${guardado()})` : vez}`);
+          await en(`(document.querySelector('#ajRitmoMsg') || {}).textContent = ''`);
+        }
+        eq('(0.12.4) Ajustes, "Si el sitio dice «esperá» sin decir cuánto": de 0 a 600 s con la normalización de la extensión (900 → 600, vacío → 60), guardado con los otros cuatro del ritmo, y "Volver al de siempre" lo deja en 60',
+          enAjustes.join(' · '),
+          'al abrir: 60 · 900 → 600 (guardado: 600; los otros cuatro: 1.5 0 30 6) · 7 → 7 (guardado: 7; los otros cuatro: 1.5 0 30 6) · vacío → 60 (guardado: 60; los otros cuatro: 1.5 0 30 6) · "Volver al de siempre" → 60 (guardado: 60; los otros cuatro: 1.5 0 30 6)');
+
+        // De acá en adelante, 1 s de espera ante un 429 sin cabecera (si no, cada una sería un minuto)
+        api.guardarConfig({ ritmo: { espera429: 1 } });
+        if (api.olvidarFreno) api.olvidarFreno();
+        api.olvidarEsperas();
+
+        // El corte: la 1.ª dirección del sitio responde 429 sin cabecera dos veces (espera 1 s, y al segundo se da por
+        // vencida); las otras de ese sitio no se piden y vuelven en su lugar; la de otro sitio, en el medio, sí
+        const c1 = await api.traer([img(S, 'pide', 5, 3), img(S, 'pide', 5, 4), img(T, 'uno', 5, 1), img(S, 'pide', 5, 5)], S + '/lec/pide/5');
+        eq('pagina:traer corta al primer 429 vencido de un sitio (el segundo sin cabecera): las demás de ese sitio no se piden y vuelven en su lugar y en su orden, con "no se pidió: el sitio pidió esperar" y esperar',
+          `${como([c1[0], c1[1], c1[3]])} · pedidos al sitio: la 3 ${al(L, 'pide', 5, 3)}, la 4 ${al(L, 'pide', 5, 4)}, la 5 ${al(L, 'pide', 5, 5)}`,
+          '1 HTTP 429: el sitio volvió a pedir esperar, sin decir cuánto (esperar 429) | 2 no pedida (esperar) | 3 no pedida (esperar) · pedidos al sitio: la 3 2, la 4 0, la 5 0');
+        eq('  las de otro sitio siguen: en el 3.er lugar, la del otro sitio se pide y sale, y la del sitio cortado que viene después no se pide',
+          `${como(c1).split(' | ').slice(2).join(' | ')} · pedidos: al otro sitio ${al(LT, 'uno', 5, 1)}, a la que viene después ${al(L, 'pide', 5, 5)}`,
+          '3 jpg | 4 no pedida (esperar) · pedidos: al otro sitio 1, a la que viene después 0');
+
+        // Un 503 que agota sus esperas no corta: la siguiente del mismo sitio se pide
+        const c2 = await api.traer([img(S, 'agota', 5, 3), img(S, 'agota', 5, 4)], S + '/lec/agota/5');
+        eq('  un 503 que agota sus esperas no corta: se pide 6 veces (el primer pedido, sus 3 esperas y 2 reintentos, como el armador) y la siguiente del mismo sitio se pide y sale',
+          `${como(c2)} · pedidos: la 3 ${al(L, 'agota', 5, 3)}, la 4 ${al(L, 'agota', 5, 4)}`,
+          '1 HTTP 503 (esperar 503) | 2 jpg · pedidos: la 3 6, la 4 1');
+        const c3 = await api.traer([img(S, 'corto', 5, 15)], S + '/lec/corto/5');
+        eq('  las que quedaron en falla por un 429 o un 503 llevan esperar: true y su status (no se sabe si existen); un 404, no',
+          `429: ${!!c1[0].esperar} ${c1[0].status} · 503: ${!!c2[0].esperar} ${c2[0].status} · 404: ${!!c3[0].esperar} ${c3[0].status}`,
+          '429: true 429 · 503: true 503 · 404: false undefined');
+        if (api.olvidarFreno) api.olvidarFreno();
+
+        // El freno pasa de un pedido al siguiente: el 1.º se da por vencido con un 429 sin cabecera (el freno: 1 s desde
+        // el segundo 429); el 2.º, otra dirección del mismo sitio, no la pide antes
+        const d1 = await api.traer([img(S, 'pide', 6, 3)], S + '/lec/pide/6');
+        const vigente = api.frenoVigente ? api.frenoVigente()[host] || 0 : 0;
+        const d2 = await api.traer([img(S, 'uno', 6, 1)], S + '/lec/uno/6');
+        eq('  el freno pasa de un pedido al siguiente (vive en el proceso principal): el 2.º pedido, del mismo sitio, sale 0,9 s o más después del último 429 del 1.º',
+          `el 1.º: ${como(d1)} · el freno quedó puesto: ${vigente > 0 ? 'sí' : 'no'} · el 2.º: ${como(d2)}, pedido ${gap(horas(L, 'pide', 6, 3)[1], horas(L, 'uno', 6, 1)[0])}`,
+          'el 1.º: 1 HTTP 429: el sitio volvió a pedir esperar, sin decir cuánto (esperar 429) · el freno quedó puesto: sí · el 2.º: 1 jpg, pedido 0,9 s o más después del último 429');
+        if (api.olvidarFreno) api.olvidarFreno();
+
+        // El freno llega al armado: una verificación deja el freno puesto y el armado de un capítulo de ese sitio (ya
+        // revisado: no abre la página) no pide su primera página antes de que se vaya
+        const yaRevisado = (caso, n, ks, serie) => ({ url: `${S}/lec/${caso}/${n}`, texto: `Capítulo ${n}`, numero: n, paginas: ks.map(k => img(S, caso, n, k)),
+          info: { titulo: `${serie} Capítulo ${n}`, capitulo: { serie, numero: n }, clave: `${S}/lec/${caso}/${n}`, nombre: `${serie} ${n}`, total: 0 } });
+        await api.traer([img(S, 'pide', 7, 3)], S + '/lec/pide/7');
+        series.add('LecFreno');
+        api.encolar([yaRevisado('uno', 7, [1, 2, 3], 'LecFreno')], opc('LecFreno'));
+        const e1 = sinSitio(estados(await api.colaVacia())); api.limpiar();
+        eq('  el freno llega al armado (por el pedido): después de una verificación cortada, el armado de un capítulo de ese sitio pide su primera página 0,9 s o más después del último 429',
+          `${e1} · la 1.ª página, pedida ${gap(horas(L, 'pide', 7, 3)[1], ((x) => (Number.isFinite(x) ? x : null))(Math.min(...[1, 2, 3].map(k => horas(L, 'uno', 7, k)[0] ?? Infinity))))}`,
+          'LecFreno/LecFreno 0007: listo (3 páginas) · la 1.ª página, pedida 0,9 s o más después del último 429');
+        if (api.olvidarFreno) api.olvidarFreno();
+        api.olvidarEsperas();
+
+        // Y vuelve: el armado de un capítulo cuyas páginas responden 429 sin cabecera se corta (soloEntero) y el freno que
+        // puso queda en el proceso principal: la verificación siguiente de ese sitio no pide antes de que se vaya
+        series.add('LecFrena');
+        api.encolar([yaRevisado('pide', 8, [3, 4, 5], 'LecFrena')], opc('LecFrena'));
+        const e2 = sinSitio(estados(await api.colaVacia())); api.limpiar();
+        const vuelto = api.frenoVigente ? api.frenoVigente()[host] || 0 : 0;
+        const ultimo = Math.max(...[3, 4, 5].flatMap(k => horas(L, 'pide', 8, k)));
+        const e3 = await api.traer([img(S, 'uno', 8, 1)], S + '/lec/uno/8');
+        eq('  y vuelve: el armado que se corta por dos 429 sin cabecera devuelve el freno que puso, el proceso principal lo anota, y la verificación siguiente de ese sitio pide 0,9 s o más después del último 429 del armado',
+          `${e2.replace(/ con S[^\s)]+/, ' con …')} · el freno quedó puesto: ${vuelto > 0 ? 'sí' : 'no'} · la verificación: ${como(e3)}, pedida ${gap(ultimo, horas(L, 'uno', 8, 1)[0])}`,
+          'LecFrena/LecFrena 0008: incompleto (no guardé nada, para no dejarlo a medias · el sitio pidió esperar (HTTP 429) con …) · el freno quedó puesto: sí · la verificación: 1 jpg, pedida 0,9 s o más después del último 429');
+        if (api.olvidarFreno) api.olvidarFreno();
+        api.olvidarEsperas();
+
+        // El panel de "Revisar páginas": el lector dice 8, se ven 2, y las que faltan no se pudieron probar (429)
+        await en(`document.querySelector('#url').value = ${JSON.stringify(S + '/lec/pide/9')}; document.querySelector('#analizar').click()`);
+        await hasta(`!document.querySelector('#capitulo').hidden && /Pide/.test(document.querySelector('#capNombre').textContent)`, 'el lector que pide esperar, como capítulo');
+        await en(`document.querySelector('#capRevisar').click()`);
+        await hasta(`document.querySelectorAll('#revLista .pag').length === 2 && document.querySelector('#revision') && !document.querySelector('#revision').hidden`, 'las 2 páginas para revisar', 90000);
+        eq('  "Revisar páginas" en un lector que dice 8 y muestra 2, con las que faltan sin poder probarse (429): lo dice, en el mismo lugar que el hueco',
+          await en(`document.querySelector('#revCuenta').textContent`),
+          '2 de 2 imágenes · el lector dice 8 y encontré 2 · no pude probar las que faltan: el sitio pidió esperar (no quiere decir que no existan)');
+        await en(`document.querySelector('#revCerrar').click()`);
+        await hasta(`document.querySelector('#revision').hidden`, 'la revisión cerrada');
+        if (api.olvidarFreno) api.olvidarFreno();
+        api.olvidarEsperas();
+
+        // En la cola, ese capítulo es una espera y no un intento corto: no se guarda con las 2 y el sitio queda frenado
+        // lo que dice el ritmo de Ajustes (1 s acá)
+        // (se corta antes de armar el nombre, como los otros cortes de antes de bajar: en la cola se ve el texto del link)
+        const f1 = await bajar1(lec('pide', 10), 'LecPide');
+        const frenado = api.esperaDe(S);
+        eq('  en la cola, un capítulo así es una espera: no se guarda nada (no es un intento corto) y el sitio queda frenado lo que dice el ritmo de Ajustes',
+          `${f1} · en la carpeta: ${ls('LecPide')} · el sitio, frenado: ${frenado > 0 && frenado <= 1000 ? 'hasta 1 s (el ritmo de Ajustes)' : frenado + ' ms'}`,
+          'Capítulo 10: incompleto (no guardé nada, para no dejarlo a medias · el lector dice 8 y encontré 2: no pude probar las que faltan, el sitio pidió esperar) · en la carpeta: (no existe) · el sitio, frenado: hasta 1 s (el ritmo de Ajustes)');
+
+        api.guardarConfig({ ritmo: ritmoDeAntes || null });
+        if (api.olvidarFreno) api.olvidarFreno();
+        api.olvidarEsperas();
+      }
+
       // (estas series no quedan para las pruebas que siguen)
       for (const s of series) { api.quitarDelRegistro(s.toLowerCase()); fs.rmSync(path.join(tmp, s), { recursive: true, force: true }); }
       // (la interfaz queda como estaba: la página analizada y la serie de antes; la sección de la galería, que sigue, parte de ahí)

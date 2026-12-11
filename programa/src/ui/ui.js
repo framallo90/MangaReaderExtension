@@ -560,7 +560,8 @@ async function revisarPaginas() {
   try {
     const url = actual.url, r = await mr.paginas(url);
     // (fase 2) Sin imágenes el panel se abre igual, con "Cargar a mano" a la vista: es para cuando no se encuentran
-    revision = { url, info: r, paginas: r.paginas, elegidas: new Set(r.paginas.filter(p => !p.motivo).map(p => p.url)), total: r.total || 0, como: r.como || '' };
+    revision = { url, info: r, paginas: r.paginas, elegidas: new Set(r.paginas.filter(p => !p.motivo).map(p => p.url)), total: r.total || 0, como: r.como || '',
+                 esperoAlVerificar: !!r.esperoAlVerificar };      // (0.12.4) las que faltan no se pudieron probar: el sitio pidió esperar
     $('explorador').classList.add('revisando');
     $('revMano').open = !r.paginas.length;
     $('revManoMsg').textContent = $('revManoMsg').dataset.inicial || $('revManoMsg').textContent;
@@ -582,7 +583,9 @@ function dibujarRevision() {
   // (fase 2) El hueco ("el lector dice 18 y encontré 12") y de dónde salieron las que el lector no mostraba
   const encontradas = paginas.filter(p => !p.motivo).length;
   $('revCuenta').textContent = `${elegidas.size} de ${plural(paginas.length, 'imagen', 'imágenes')}` + (avisos ? ` · ${plural(avisos, 'tomada por publicidad', 'tomadas por publicidad')}` : '') +
-    (revision.total > encontradas ? ` · el lector dice ${revision.total} y encontré ${encontradas}` : '') +
+    (revision.total > encontradas ? ` · el lector dice ${revision.total} y encontré ${encontradas}` +
+      // (0.12.4) si las que faltan no se pudieron probar porque el sitio pidió esperar, se dice: no es que no existan
+      (revision.esperoAlVerificar ? ' · no pude probar las que faltan: el sitio pidió esperar (no quiere decir que no existan)' : '') : '') +
     (revision.como ? ` · salieron de ${revision.como}` : '');
   let pagina = 0;
   $('revLista').replaceChildren(...paginas.map((p) => {
@@ -612,6 +615,7 @@ async function armarRevisionAMano() {
     revision.elegidas = new Set(r.urls);
     revision.total = r.total;
     revision.como = 'la secuencia cargada a mano';
+    revision.esperoAlVerificar = false;              // (0.12.4: lo cargado a mano no se verificó)
     msg.textContent = `Armé ${plural(r.urls.length, 'página', 'páginas')}: ${r.urls[0].split('/').pop()} … ${r.urls[r.urls.length - 1].split('/').pop()}. Revisalas antes de descargar.`;
     dibujarRevision();
   } catch (e) { msg.textContent = '⚠️ ' + e.message; }
@@ -1524,6 +1528,14 @@ $('guardarSagas').addEventListener('click', guardarSagas);
 $('ajSufijo').addEventListener('change', () => mr.guardarConfig({ sufijoIncompleto: $('ajSufijo').checked }));
 $('ajEspacio').addEventListener('change', async () => { const c = await mr.guardarConfig({ espacioMinimo: $('ajEspacio').value }); $('ajEspacio').value = c.espacioMinimo; });
 $('ajustes').addEventListener('toggle', () => { if ($('ajustes').open) verCrudo(); });
+// (0.12.4) La espera ante un "esperá" sin decir cuánto: se guarda con el ritmo entero (el programa normaliza, de 0 a 600)
+// y el cuadro muestra lo que quedó; "Volver al de siempre" vuelve el ritmo al de fábrica
+const verRitmo = (c, msg) => {
+  $('ajEspera429').value = c.ritmo ? c.ritmo.espera429 : '';
+  $('ajRitmoMsg').textContent = msg ? (c.ritmo && c.ritmo.espera429 ? `Guardado: ${c.ritmo.espera429} s.` : 'Guardado: reintento enseguida.') : '';
+};
+$('ajEspera429').addEventListener('change', async () => verRitmo(await mr.guardarConfig({ ritmo: { espera429: $('ajEspera429').value } }), true));
+$('ajRitmoDefecto').addEventListener('click', async () => verRitmo(await mr.guardarConfig({ ritmo: null }), true));
 // (fase 2) Si hay crudo de capítulos incompletos, antes de borrar se pregunta si también ese: cuántos son, cuánto ocupa,
 // y que al reintentarlos se vuelven a pedir todas sus páginas. El de un capítulo en la cola no se borra nunca.
 async function borrarElCrudo(incompletos) {
@@ -1572,6 +1584,7 @@ mr.config().then((c) => {
   $('sagas').value = c.sagasTexto || '';
   $('ajSufijo').checked = c.sufijoIncompleto !== false;
   $('ajEspacio').value = c.espacioMinimo ?? 500;
+  verRitmo(c);
   // La galería: el tope de páginas por corrida y los filtros, como quedaron la última vez
   $('galTope').value = c.galeria?.tope || 60;
   galFiltros = { ...galFiltros, ...(c.galeria?.filtros || {}) };

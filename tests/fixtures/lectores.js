@@ -20,7 +20,7 @@
 //                               no se puede probar porque el sitio pidió esperar (a la página, las dos que muestra, sí)
 // Las imágenes (/lec/img/<caso>/<N>/<k>.jpg) llevan su número adentro ("MR-<caso>-<k>"): así se ve en qué orden
 // quedaron en un CBZ. `estado` (nuevoEstado()) cuenta los pedidos de cada imagen: estado.pedidos[dirección], y
-// aparte los del armador, estado.armador[dirección].
+// aparte los del armador, estado.armador[dirección]. (0.12.4) estado.horas[dirección]: la hora de cada pedido (Date.now()).
 const fs = require('fs'), path = require('path');
 const JPG = fs.readFileSync(path.join(__dirname, 'pagina.jpg'));     // 420×640
 
@@ -76,7 +76,7 @@ const listado = (n) => pagina(`Index of /lec/carpeta/${n}`, `<h1>Index of /lec/c
 
 // pedidos: todos los de cada imagen · armador: solo los del armador (llegan con "Accept: image/*"; las miniaturas
 // del diálogo y la página piden con el Accept del navegador)
-function nuevoEstado() { return { pedidos: {}, armador: {} }; }
+function nuevoEstado() { return { pedidos: {}, armador: {}, horas: {} }; }
 
 // Atiende el pedido si es de /lec/; devuelve si lo atendió
 function atender(req, res, estado) {
@@ -98,6 +98,7 @@ function atender(req, res, estado) {
   if (m && CASOS[m[1]]) {
     const caso = m[1], k = +m[3];
     estado.pedidos[u] = (estado.pedidos[u] || 0) + 1;
+    (estado.horas[u] = estado.horas[u] || []).push(Date.now());
     if (req.headers.accept === 'image/*') estado.armador[u] = (estado.armador[u] || 0) + 1;     // (los del armador, aparte)
     if (k < 1 || k > CASOS[caso]) return enviar('text/plain', 'no', 404), true;
     if (caso === 'ceros' && m[3].length !== 3) return enviar('text/plain', 'no', 404), true;     // (solo con ceros: 001.jpg)

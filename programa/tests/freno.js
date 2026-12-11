@@ -23,7 +23,12 @@ function probarFreno(eq) {
   const main = fs.readFileSync(path.join(__dirname, '..', 'src', 'main.js'), 'utf8');
   const freno = fs.readFileSync(path.join(__dirname, '..', 'src', 'freno.js'), 'utf8');
   eq('  el programa frena con frenoDe, y frenoDe usa esperaDelSitio de la extensión (que se arma sobre esperaPedida)',
-    `${/frenoDe\(esperar\)/.test(main) && !/esperaPedida\(/.test(main)} · ${/ajustes\.esperaDelSitio\(/.test(freno)} · ${/esperaPedida\(retryAfter, ahora\) \?\?/.test(String(ajustes.esperaDelSitio))}`, 'true · true · true');
+    `${/frenoDe\(esperar\b/.test(main) && !/esperaPedida\(/.test(main)} · ${/ajustes\.esperaDelSitio\(/.test(freno)} · ${/esperaPedida\(retryAfter, ahora\) \?\?/.test(String(ajustes.esperaDelSitio))}`, 'true · true · true');
+  // (0.12.4) Con el ritmo de Ajustes: sin cabecera, su espera429 (de 0 a 600 s, normalizada como en la extensión); con
+  // cabecera, lo pedido, como siempre. Y el programa le pasa el ritmo guardado (config.ritmo)
+  eq('  (0.12.4) con el ritmo de Ajustes: sin cabecera frena su espera429 (5 → 5 s; 900 → 600 s, el tope; basura → 60 s); con cabecera, lo pedido; y el programa le pasa config.ritmo',
+    `${como(frenoDe({ status: 429, retryAfter: '' }, ahora, { espera429: 5 }))} · ${como(frenoDe({ status: 503, retryAfter: '' }, ahora, ajustes.normalizarRitmo({ espera429: 900 })))} · ${como(frenoDe({ status: 429, retryAfter: '' }, ahora, ajustes.normalizarRitmo({ espera429: 'pronto' })))} · ${como(frenoDe({ status: 429, retryAfter: '3' }, ahora, { espera429: 5 }))} · ${/frenoDe\(esperar, Date\.now\(\), config\.ritmo\)/.test(main)}`,
+    '5 s · 600 s · 60 s · 3 s · true');
 }
 
 module.exports = { probarFreno };

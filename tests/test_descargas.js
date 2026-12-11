@@ -764,7 +764,8 @@ const brief = (r) => `páginas=${r.pages} fallidas=[${r.failed}] archivos=[${r.f
     // un pedido traer, el que pasa entre pedidos), queda en `puestos` con cuándo se puso, hasta cuándo y su orden
     // entre los pedidos (el orden y no la hora: un 429 simulado contesta en el mismo milisegundo del pedido).
     // Antes de cada prueba se vacía el freno que pasa entre pedidos, si la versión lo tiene.
-    const conSitio = async (responde, fn) => {
+    // (2.11.10) `msEspera`: lo que devuelve la esperaReintento de mentira (10 ms si no se dice)
+    const conSitio = async (responde, fn, msEspera = 10) => {
       const real = { fetch: globalThis.fetch, chrome: globalThis.chrome, ajustes: globalThis.MR_AJUSTES, set: Map.prototype.set, get: Map.prototype.get };
       const llamadas = [], pedidos = [], vez = {}, puestos = [], mirados = [];
       let orden = 0;
@@ -782,7 +783,7 @@ const brief = (r) => `páginas=${r.pages} fallidas=[${r.failed}] archivos=[${r.f
       };
       let avisar;
       const frenoPuesto = new Promise(r => { avisar = r; });
-      globalThis.MR_AJUSTES = { ...A, esperaReintento: (i, ra, ahora, status, ritmo) => { llamadas.push(`${status}${ritmo && ritmo.espera429 != null ? ` (ritmo ${ritmo.espera429} s)` : ''}`); return 10; } };
+      globalThis.MR_AJUSTES = { ...A, esperaReintento: (i, ra, ahora, status, ritmo) => { llamadas.push(`${status}${ritmo && ritmo.espera429 != null ? ` (ritmo ${ritmo.espera429} s)` : ''}`); return msEspera; } };
       globalThis.chrome = { runtime: { sendMessage: async (m) => { if (m.espera != null) avisar(); } } };
       globalThis.fetch = async (u) => {
         const k = u.replace('https://s.com', '');
@@ -911,6 +912,52 @@ const brief = (r) => `páginas=${r.pages} fallidas=[${r.failed}] archivos=[${r.f
       await wait(700);
       eq('  el service worker no cierra el documento offscreen mientras dura el freno de la verificación (frenoHasta): lo cierra después, solo',
         `al contestar: ${cerradoEnseguida ? 'cerrado' : 'abierto'} · a los 0,7 s: ${sw9.closed ? 'cerrado' : 'abierto'}`, 'al contestar: abierto · a los 0,7 s: cerrado');
+    }
+
+    // ── (2.11.10) El armado usa el freno sembrado: lo que dejó la verificación vale para el armado, y al revés ──
+    // (FORZAR=1: también contra una versión anterior, para ver qué no andaba.)
+    if (process.env.FORZAR || VER[0] > 2 || (VER[0] === 2 && (VER[1] > 11 || (VER[1] === 11 && VER[2] >= 10)))) {
+      // 1) Un armado con el freno puesto (lo dejó un pedido anterior, en el freno que pasa entre pedidos): su primera
+      // página no se pide antes de que se vaya. La medición, contra el freno puesto (el espía), y que se lo miró
+      // todavía puesto antes de pedirla (si no, sin freno también pasaría). Hasta la 2.11.9 el armado arrancaba con
+      // un freno vacío (new Map()) y la pedía enseguida.
+      let antesDelArmado = 0;
+      const b1 = await conSitio(() => null, async () => {
+        if (!off.anotarFreno) throw new Error('esta versión no tiene freno entre pedidos (anotarFreno)');
+        off.anotarFreno('s.com', Date.now() + 80);
+        antesDelArmado = Date.now();
+        return off.build({ urls: ['https://s.com/cap/1.jpg', 'https://s.com/cap/2.jpg'], formats: {}, jobId: 'j' });
+      });
+      const primera = b1.pedidos.find(p => p.k === '/cap/1.jpg' || p.k === '/cap/2.jpg');
+      eq('build con el freno puesto (lo dejó un pedido anterior): espera antes de su primera página, y ese pedido sale en el momento del freno o después (2.11.10)',
+        `${b1.error || `${b1.res.pages} de 2 páginas`} · ${miroConFreno(b1, primera, antesDelArmado)} · la primera página se pidió ${respetaFreno(b1, primera)} · ${conPedidosLibres(b1)}`,
+        '2 de 2 páginas · antes de pedirla se miró el freno, todavía puesto · la primera página se pidió en el momento del freno o después · ningún pedido salió con el freno puesto');
+
+      // 2) El freno que pone un armado (la 1.ª recibe 429 sin cabecera dos veces: espera y corte, con 80 ms de espera)
+      // se ve en un traer posterior: su dirección, del mismo sitio, no sale antes de que se vaya. Hasta la 2.11.9 el
+      // freno del armado moría con él y el traer siguiente pedía enseguida.
+      let finDelArmado = 0;
+      const b2 = await conSitio((k) => (k === '/cap/1.jpg' ? { status: 429 } : null), async () => {
+        let armado = '';
+        try { const r = await off.build({ urls: ['https://s.com/cap/1.jpg'], formats: {}, jobId: 'j' }); armado = `${r.pages} páginas`; } catch (e) { armado = e.message; }
+        finDelArmado = Date.now();
+        return { armado, traido: await off.traer(['https://s.com/cap/5.jpg']) };
+      }, 80);
+      const la5 = b2.pedidos.find(p => p.k === '/cap/5.jpg');
+      eq('  el freno que pone un armado (dos 429 sin cabecera en su única página) se ve en un traer posterior: la dirección del mismo sitio sale en el momento del freno o después (2.11.10)',
+        `${b2.error || `el armado: ${b2.res.armado.replace(/ \(.*\)$/, '')} · el traer: ${b2.res.traido[0].tipo || b2.res.traido[0].error}`} · ${miroConFreno(b2, la5, finDelArmado)} · la dirección del traer se pidió ${respetaFreno(b2, la5)}`,
+        'el armado: No se pudo leer ninguna página · el traer: jpg · antes de pedirla se miró el freno, todavía puesto · la dirección del traer se pidió en el momento del freno o después');
+      if (off.frenoEntrePedidos) off.frenoEntrePedidos.clear();
+
+      // 3) Y el service worker no cierra el documento mientras dura el freno que dejó el armado (vive ahí): sin eso,
+      // el traer del capítulo siguiente arrancaría con el freno vacío
+      const ahoraB = Date.now();
+      const swB = setup({ build: () => ({ ok: true, pages: 1, failed: [], files: [], frenoHasta: ahoraB + 300 }) });
+      await swB.ctx.runBuild({ ...REQ, formats: {} }, SENDER);
+      const cerradoAlArmar = swB.closed;
+      await wait(700);
+      eq('  el service worker no cierra el documento offscreen mientras dura el freno que dejó el armado (frenoHasta en la respuesta de build): lo cierra después, solo (2.11.10)',
+        `al terminar el armado: ${cerradoAlArmar ? 'cerrado' : 'abierto'} · a los 0,7 s: ${swB.closed ? 'cerrado' : 'abierto'}`, 'al terminar el armado: abierto · a los 0,7 s: cerrado');
     }
 
     // 3) El ritmo, del pedido del service worker a cada fetchRetry: build → loadAll → fetchRetry → esperaReintento

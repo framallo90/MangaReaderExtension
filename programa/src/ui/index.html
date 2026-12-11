@@ -265,6 +265,12 @@
           <input id="ajEspacio" type="number" min="0" max="1000000" step="100">
         </label>
         <div class="tenue">Se mide en la carpeta donde se guarda y en la de datos del programa, al empezar cada capítulo y cada 10 páginas. Con 0 no se mide.</div>
+        <!-- (0.12.4) El ritmo: la espera ante un "esperá" sin decir cuánto (espera429, como en las opciones de la extensión) -->
+        <label class="campo">Si el sitio dice «esperá» sin decir cuánto, esperar (segundos)
+          <input id="ajEspera429" type="number" min="0" max="600" step="1">
+        </label>
+        <div class="barra"><button id="ajRitmoDefecto" type="button">Volver al de siempre</button><span id="ajRitmoMsg" class="tenue"></span></div>
+        <div class="tenue">De 0 a 600 (60 si no lo tocás). Es lo que la cola no le pide nada a ese sitio. Una imagen no espera más de 2 minutos de una vez: un valor mayor solo alarga lo que frena la cola.</div>
         <div class="campo">Crudo: lo ya bajado de los capítulos que no salieron enteros, para completarlos sin volver a pedirlo
           <div class="barra"><span id="ajCrudo"></span><button id="ajBorrarCrudo" type="button" title="Borra el crudo de lo que no está en la cola ni quedó incompleto. Solo de la carpeta de datos del programa: no toca ningún archivo tuyo">Borrar el crudo</button></div>
           <!-- (fase 2) Si hay crudo de capítulos incompletos, "Borrar el crudo" pregunta si borrar también ese -->

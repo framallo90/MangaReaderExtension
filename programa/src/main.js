@@ -9,10 +9,13 @@
  *   usa la extensión (generado/offscreen.js), y este proceso los escribe en el disco.
  */
 const { app, BrowserWindow, ipcMain, dialog, session, shell, Menu, nativeImage, Notification, powerMonitor } = require('electron');
-const fs = require('fs'), os = require('os'), path = require('path'), crypto = require('crypto');
+const fs = require('fs'), os = require('os'), path = require('path'), crypto = require('crypto'), vm = require('vm');
 const nucleo = require('../generado/nucleo.js');
-// (fase 2) Qué imagen es algo, por sus primeros bytes, y si llegó cortada: lo mismo que mira el armador (offscreen.js de la extensión)
-const { tipoDeImagen, imagenCortada } = require('../generado/offscreen.js');
+// (0.12.4) El ritmo de las opciones (normalizarRitmo: espera429, de 0 a 600 s), como en la extensión
+const ajustes = require('../generado/ajustes.js');
+// (fase 2) Si una imagen llegó cortada: lo mismo que mira el armador (offscreen.js de la extensión)
+// (0.12.4: tipoDeImagen ya no se usa acá: la verificación de direcciones es el traer de la extensión, más abajo)
+const { imagenCortada } = require('../generado/offscreen.js');
 const sitios = require('../generado/sitios.js');     // leer una lista de links pegada, igual que la extensión
 const { parseSagas, missingRanges, rangesText } = require('../generado/opciones.js');   // sagas escritas como texto, y lo que falta
 const { frenoDe } = require('./freno.js');           // cuánto no pedirle nada a un sitio que pidió esperar: la regla de la extensión
@@ -58,7 +61,11 @@ let config = { carpeta: '', formatos: { pdf: true, cbz: false, imgs: false }, sa
                galeria: { tope: TOPE_DEFECTO, filtros: {} },
                // (0.12.0, "Ajustes") sufijoIncompleto: lo que sale con páginas de menos lleva " (incompleto)" en
                // el nombre · espacioMinimo: los MB libres por debajo de los cuales la cola se pausa (0: no se mide)
-               sufijoIncompleto: true, espacioMinimo: 500 };
+               sufijoIncompleto: true, espacioMinimo: 500,
+               // (0.12.4, "Ajustes") ritmo: el de la extensión (normalizarRitmo de ajustes.js), guardado entero. El
+               // programa usa espera429: lo que frena la cola a un sitio que dijo "esperá" sin decir cuánto, y lo que
+               // espera una imagen así (con el tope de 2 minutos de la extensión). Los otros cuatro, de fábrica.
+               ritmo: ajustes.normalizarRitmo() };
 const ESPACIO_MAX = 1000000;           // (un millón de MB: un tope para lo que se escriba en Ajustes)
 const archivoConfig = () => path.join(app.getPath('userData'), 'config.json');
 function leerConfig() {
@@ -71,6 +78,7 @@ function leerConfig() {
   config.galeria = galeriaValida(config.galeria);
   config.sufijoIncompleto = config.sufijoIncompleto !== false;
   config.espacioMinimo = espacioValido(config.espacioMinimo);
+  config.ritmo = ajustes.normalizarRitmo(config.ritmo);
   aplicarNombres();
 }
 // Los MB libres que se piden para seguir bajando: un entero de 0 (no se mide) a ESPACIO_MAX; si no se entiende, 500.
@@ -93,7 +101,11 @@ function galeriaValida(g) {
            filtros: { tengo: texto(f.tengo, ['tengo', 'falta']), tapa: texto(f.tapa, ['con', 'sin']), tipo: texto(f.tipo), idioma: texto(f.idioma), desaparecidas: f.desaparecidas === true } };
 }
 function guardarConfig(c) {
+  const ritmoAntes = config.ritmo;
   config = { ...config, ...c, formatos: { ...config.formatos, ...(c.formatos || {}) } };
+  // (0.12.4) El ritmo, con la normalización de la extensión: lo que venga se suma a lo guardado (un campo suelto no
+  // pisa los otros cuatro); `ritmo: null` lo vuelve al de siempre ("Volver al de siempre" en Ajustes)
+  if ('ritmo' in c) config.ritmo = ajustes.normalizarRitmo(c.ritmo && typeof c.ritmo === 'object' ? { ...ritmoAntes, ...c.ritmo } : undefined);
   if ('galeria' in c) config.galeria = galeriaValida(c.galeria);
   if ('sufijoIncompleto' in c) config.sufijoIncompleto = c.sufijoIncompleto !== false;
   if ('espacioMinimo' in c) config.espacioMinimo = espacioValido(c.espacioMinimo);
@@ -286,23 +298,72 @@ function tapa(url, pagina) {
 // (verificarSecuencia, de la extensión) antes de usarla. Con la sesión de las páginas (sus cookies, y el proxy de
 // prueba si lo hay), el Referer de esa página y "Accept: image/*", como el armador. De cada una: qué imagen es y su
 // firma (para saber si dos direcciones dan lo mismo). Solo lo puede pedir una ventana de página.
+// (0.12.4) Es el `traer` de la extensión, el mismo código: el offscreen.js generado se carga una vez acá, en el
+// proceso principal, en un contexto aparte (vm), con un fetch que pide con la sesión de las páginas y el Referer de
+// la página que preguntó. De ahí salen los reintentos y las esperas de cada dirección (fetchRetry, con el ritmo de
+// Ajustes), el corte (cuando una dirección queda en falla por un 429 —el segundo sin cabecera, o las esperas de una
+// cabecera agotadas—, no se pide ninguna más de ese sitio: las que no se piden vuelven en su lugar y en su orden con
+// "no se pidió: el sitio pidió esperar" y esperar: true; las de otro sitio siguen; un 503 que agota sus esperas no
+// corta; las que quedaron en falla por un 429 o un 503 llevan esperar: true y su status) y el freno que pasa de un
+// pedido al siguiente: el Map por sitio de ese offscreen.js (frenoEntrePedidos), que vive en este proceso mientras
+// el programa esté abierto, con su poda (lo vencido, al leer y al escribir) y su tope de 50 sitios (FRENO_TOPE). Lo
+// que pone cada pedido queda anotado ahí, y lo que dejaron los anteriores se respeta antes de la primera dirección.
+// (En la extensión el documento offscreen se cierra cuando no tiene trabajo y hace falta postergarlo; acá no.)
+const refererDe = new Map();            // dirección → el Referer con que se pide (lo pone cada pedido mientras dura)
+let verificador = null;
+function verificadorDe() {
+  if (verificador) return verificador;
+  const ses = session.fromPartition(PARTICION);
+  const ctx = vm.createContext({
+    MR_AJUSTES: ajustes, console, URL, AbortController, setTimeout, clearTimeout, TextEncoder, TextDecoder,
+    fetch: (url, init = {}) => {
+      const referer = refererDe.get(String(url));
+      return ses.fetch(url, { ...init, headers: { ...(init.headers || {}), ...(referer ? { Referer: referer } : {}) } });
+    },
+  });
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'generado', 'offscreen.js'), 'utf8'), ctx, { filename: 'generado/offscreen.js' });
+  const de = (nombre) => vm.runInContext(`typeof ${nombre} === 'undefined' ? undefined : ${nombre}`, ctx);
+  verificador = { traer: de('traer'), freno: de('frenoEntrePedidos'), anotar: de('anotarFreno'), podar: de('podarFreno') };
+  if (!verificador.traer || !verificador.freno) { verificador = null; throw new Error('El offscreen.js generado no trae traer ni su freno (¿una extensión anterior a la 2.11.9?)'); }
+  return verificador;
+}
+// Hasta 20 direcciones; las que no son web vuelven con su error, en su lugar. Lo usan pagina:traer y las pruebas.
+async function traerDirecciones(urls, pagina) {
+  const lista = (Array.isArray(urls) ? urls : []).slice(0, 20).map(String);
+  const validas = lista.filter(esWeb);
+  const v = verificadorDe();
+  const puestas = [];
+  for (const url of validas) {
+    let referer = '';
+    try { const p = new URL(pagina); referer = new URL(url).origin === p.origin ? p.href : p.origin + '/'; } catch {}
+    if (referer && !refererDe.has(url)) { refererDe.set(url, referer); puestas.push(url); }
+  }
+  let r = [];
+  try { r = validas.length ? await v.traer(validas, { ritmo: config.ritmo }) : []; }
+  finally { for (const u of puestas) refererDe.delete(u); }
+  let k = 0;
+  return lista.map(url => (esWeb(url) ? { ...r[k++] } : { url, error: 'dirección no válida' }));
+}
 ipcMain.handle('pagina:traer', async (e, { urls, pagina } = {}) => {
   const win = BrowserWindow.fromWebContents(e.sender);
   if (!win || !ventanasDePaginas.has(win.id)) return [];
-  const out = [];
-  for (const url of (Array.isArray(urls) ? urls : []).slice(0, 20)) {
-    if (!esWeb(url)) { out.push({ url, error: 'dirección no válida' }); continue; }
-    let referer = '';
-    try { const p = new URL(pagina); referer = new URL(url).origin === p.origin ? p.href : p.origin + '/'; } catch {}
-    try {
-      const r = await session.fromPartition(PARTICION).fetch(url, { headers: { Accept: 'image/*', ...(referer ? { Referer: referer } : {}) }, signal: AbortSignal.timeout(20000) });
-      if (!r.ok) { out.push({ url, error: `HTTP ${r.status}` }); continue; }
-      const d = Buffer.from(await r.arrayBuffer());
-      out.push({ url, tipo: tipoDeImagen(d), firma: `${d.length}-${sha1(d).slice(0, 12)}` });
-    } catch (x) { out.push({ url, error: String((x && x.message) || x) }); }
-  }
-  return out;
+  return traerDirecciones(urls, pagina);
 });
+// (0.12.4) El armado hereda el freno por el pedido, no por el Map: el armador es otra ventana, con su propio
+// offscreen.js. Le va lo vigente (por sitio, los milisegundos que faltan) y devuelve lo que puso, que se anota acá con
+// la misma poda y el mismo tope. Así lo que dejó una verificación cortada vale para el armado, y al revés.
+function frenoVigente() {
+  const v = verificadorDe();
+  v.podar();
+  const ahora = Date.now(), out = {};
+  for (const [sitio, hasta] of v.freno) if (hasta > ahora) out[sitio] = hasta - ahora;
+  return out;
+}
+function anotarFrenoPuesto(puesto) {
+  if (!puesto || typeof puesto !== 'object') return;
+  const v = verificadorDe(), ahora = Date.now();
+  for (const [sitio, ms] of Object.entries(puesto)) if (sitio && Number.isFinite(+ms) && +ms > 0) v.anotar(sitio, ahora + Math.round(+ms));
+}
 
 // ── Páginas en ventanas ocultas ──────────────────────
 const pendientes = new Map();
@@ -604,11 +665,15 @@ async function armar({ urls, formatos, ruta, meta, carpeta, referer, crudo: dirC
   try {
     // soloEntero: si una página queda afuera porque el sitio pidió esperar (429 o 503), el armador
     // corta ahí y no arma nada (como en los lotes de la extensión): nada queda a medias
+    // (0.12.4) freno: el vigente, por sitio, en milisegundos que faltan (lo que dejaron la verificación de direcciones y
+    // los armados de antes); vuelve lo que el armado puso (frenoPuesto). ritmo: el de Ajustes (la espera ante un 429 sin cabecera)
     const msg = { urls, formats: formatos, title: ruta.split('/').pop(), meta, jobId, path: ruta, soloEntero: true,
-                  rutaIncompleta: rutaIncompleta || '', rutaFija: rutaFija || '', faltanAntes: !!faltanAntes };
+                  rutaIncompleta: rutaIncompleta || '', rutaFija: rutaFija || '', faltanAntes: !!faltanAntes,
+                  freno: frenoVigente(), ritmo: config.ritmo };
     const corriendo = win.webContents.executeJavaScript(`armar(${JSON.stringify(msg)})`, true);
     corriendo.catch(() => {});                       // (si se cortó, lo que conteste después no importa)
     const r = await Promise.race([corriendo, cortado]);
+    if (r) anotarFrenoPuesto(r.frenoPuesto);
     // Si no se pudo armar nada llega { error, esperar } en vez de un Error (que al cruzar de la
     // ventana a este proceso pierde lo que lleve de más): acá vuelve a ser uno, con su `esperar`
     if (r && r.error) throw Object.assign(new Error(r.error), { esperar: r.esperar || null, delCrudo: trabajo.delCrudo, alCrudo: trabajo.alCrudo });
@@ -1449,7 +1514,7 @@ const PAUSA = PRUEBA ? 100 : 1500;      // respiro entre capítulos, para no car
 const noAntesDe = new Map();            // sitio → hasta cuándo no pedirle (Date.now())
 const sitioDe = (u) => { try { return new URL(u).host; } catch { return ''; } };
 function anotarEspera(t, esperar) {
-  const ms = frenoDe(esperar);
+  const ms = frenoDe(esperar, Date.now(), config.ritmo);      // (0.12.4: sin cabecera, lo que diga el ritmo de Ajustes)
   if (ms > 0) { const k = sitioDe(t.url); noAntesDe.set(k, Math.max(noAntesDe.get(k) || 0, Date.now() + ms)); }
 }
 const faltaEsperar = (t) => (noAntesDe.get(sitioDe(t.url)) || 0) - Date.now();
@@ -1594,6 +1659,13 @@ async function bajar(t) {
         anotarEspera(t, deImagen);
         cortado = `no guardé nada, para no dejarlo a medias · el sitio pidió esperar (HTTP ${deImagen.status}) con ${deImagen.url}`;
       }
+    }
+    // (0.12.4) El lector dice más páginas que las encontradas y las que faltan no se pudieron probar porque el sitio
+    // pidió esperar (esperoAlVerificar, de completarPaginas): no es un capítulo corto, que se guardaría incompleto con
+    // las que hay, sino una espera, como en los lotes de la extensión. No se arma nada y el sitio queda frenado.
+    if (!cortado && !t.elegidas && r.esperoAlVerificar && r.total > r.urls.length) {
+      anotarEspera(t, { status: 429, retryAfter: '' });
+      cortado = `no guardé nada, para no dejarlo a medias · el lector dice ${r.total} y encontré ${r.urls.length}: no pude probar las que faltan, el sitio pidió esperar`;
     }
     const urls = t.elegidas || r.urls;
     if (urls.length < (t.elegidas ? 1 : 3)) {
@@ -2176,7 +2248,10 @@ app.whenReady().then(async () => {
       estropearAlEscribir: (n) => { estropearEscritos = +n || 0; },
       revisarCarpeta, cancelarRevision: () => { if (revisando) revisando.cortar = true; }, encolarReparacion, marcarIncompleto,
       crudo, verCrudo, borrarCrudo, barrerCrudoViejo: (ahora) => crudo.barrer({ viejos: true, protegido: protegidoDelCrudo, ahora }),
-      registro: () => registro, lecturas: () => verificados.lecturas(), dirDatos })
+      registro: () => registro, lecturas: () => verificados.lecturas(), dirDatos,
+      // (0.12.4) la verificación de direcciones sin una ventana de página (lo mismo que contesta pagina:traer), el
+      // freno que pasa de un pedido al siguiente (por sitio, en ms que faltan) y vaciarlo
+      traer: traerDirecciones, frenoVigente, olvidarFreno: () => verificadorDe().freno.clear() })
       .catch((e) => { console.log('FALLA la prueba se cortó: ' + (e.stack || e)); return 1; });
     if (datosDePrueba) { try { fs.rmSync(datosDePrueba, { recursive: true, force: true }); } catch {} }      // (el crudo de las pruebas)
     app.exit(fallas ? 1 : 0);
