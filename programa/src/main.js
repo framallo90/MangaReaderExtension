@@ -8,7 +8,7 @@
  * - Los archivos los arma una ventana oculta propia ("armador") con el mismo código que
  *   usa la extensión (generado/offscreen.js), y este proceso los escribe en el disco.
  */
-const { app, BrowserWindow, ipcMain, dialog, session, shell, Menu, nativeImage, Notification, powerMonitor } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, session, shell, Menu, nativeImage, Notification, powerMonitor, clipboard } = require('electron');
 const fs = require('fs'), os = require('os'), path = require('path'), crypto = require('crypto'), vm = require('vm');
 const nucleo = require('../generado/nucleo.js');
 // (0.12.4) El ritmo de las opciones (normalizarRitmo: espera429, de 0 a 600 s), como en la extensión
@@ -57,6 +57,9 @@ let config = { carpeta: '', formatos: { pdf: true, cbz: false, imgs: false }, sa
                // vinculos: carpetas que el usuario ató a una serie ({ clave de la serie: [carpetas] }), para
                // cuando se llaman distinto · seguidas: las series que sigue ([{ url, serie }])
                vinculos: {}, seguidas: [],
+               // (0.12.5) sitios: lo que se sabe de cada sitio, por su origen. sinCatalogo: la entrada sola a su
+               // listado ya falló ({ fecha, probados }), y no se vuelve a probar en cada dirección
+               sitios: {},
                // galeria: el tope de páginas por corrida y los filtros de la galería, que se recuerdan
                galeria: { tope: TOPE_DEFECTO, filtros: {} },
                // (0.12.0, "Ajustes") sufijoIncompleto: lo que sale con páginas de menos lleva " (incompleto)" en
@@ -75,6 +78,7 @@ function leerConfig() {
   if (!Array.isArray(config.bibliotecas)) config.bibliotecas = [];
   if (!config.vinculos || typeof config.vinculos !== 'object' || Array.isArray(config.vinculos)) config.vinculos = {};
   if (!Array.isArray(config.seguidas)) config.seguidas = [];
+  if (!config.sitios || typeof config.sitios !== 'object' || Array.isArray(config.sitios)) config.sitios = {};
   config.galeria = galeriaValida(config.galeria);
   config.sufijoIncompleto = config.sufijoIncompleto !== false;
   config.espacioMinimo = espacioValido(config.espacioMinimo);
@@ -1938,7 +1942,36 @@ const galerias = crearGalerias({
   frenar: (url, esperar) => anotarEspera({ url }, esperar),
   revisarTitulos, novedadesDe, encolar,
   avisar: (evento) => { if (ui && !ui.isDestroyed()) ui.webContents.send('galeria', evento); },
+  // (0.12.5) el avance del catálogo que se está leyendo (las series nuevas de cada página)
+  avisarListado: (evento) => { if (ui && !ui.isDestroyed()) ui.webContents.send('catalogo', evento); },
 });
+
+// ── El catálogo de un sitio (0.12.5) ─────────────────
+// Lo que se sabe de un sitio (por su origen): si la entrada sola a su listado ya falló. Se guarda con la configuración.
+const origenDeUrl = (u) => { try { return new URL(u).origin; } catch { return ''; } };
+function sitioGuardado(url) { return config.sitios[origenDeUrl(url)] || null; }
+function anotarSinCatalogo({ url, probados } = {}) {
+  const o = origenDeUrl(url);
+  if (!o) return null;
+  const lista = (Array.isArray(probados) ? probados : []).slice(0, 5).map(p => ({ url: String((p && p.url) || ''), texto: String((p && p.texto) || '').slice(0, 80), series: +(p && p.series) || 0, error: String((p && p.error) || '').slice(0, 160) }));
+  guardarConfig({ sitios: { ...config.sitios, [o]: { ...(config.sitios[o] || {}), sinCatalogo: { fecha: new Date().toISOString(), probados: lista } } } });
+  return config.sitios[o];
+}
+// Una dirección del portapapeles, si es de un sitio que ya conocés (un favorito, una reciente, una serie seguida o un
+// sitio con galería): esa la usa la ventana al abrirse. Otra cosa (texto, una dirección de un sitio nuevo) no se toca.
+// En las pruebas no se lee el portapapeles de verdad: se usa lo que pongan (simularPortapapeles).
+let portapapelesSimulado = '';
+function direccionDelPortapapeles() {
+  let texto = '';
+  try { texto = PRUEBA ? portapapelesSimulado : clipboard.readText(); } catch {}
+  const u = String(texto || '').trim();
+  if (!/^https?:\/\/\S+$/i.test(u) || u.length > 2000) return '';
+  const o = origenDeUrl(u);
+  if (!o) return '';
+  const conocidos = new Set([...guardados.map(s => s.url), ...config.recientes.map(r => r && r.url), ...config.seguidas.map(s => s && s.url),
+    ...galerias.lista().map(g => g.inicio)].map(origenDeUrl).filter(Boolean));
+  return conocidos.has(o) ? u : '';
+}
 
 // ── Ventana del programa ─────────────────────────────
 async function abrirUI(visible = true) {
@@ -2051,6 +2084,13 @@ atender('galeria:marcar', (pedido) => galerias.marcar(pedido || {}));
 atender('galeria:buscar-nuevo', (sitio) => galerias.buscarNuevo(String(sitio || '')));
 atender('galeria:encolar-nuevo', (sitio) => galerias.encolarNuevo(String(sitio || '')));
 atender('galeria:olvidar', (sitio) => galerias.olvidar(String(sitio || '')));
+// (0.12.5) El catálogo de un sitio: leer su listado entero ({ url, paginas, total, vistas, id }), pararlo, lo que se
+// sabe del sitio (si la entrada sola ya falló) y anotar que falló; y la dirección del portapapeles, si es de un sitio conocido
+atender('catalogo:listar', (pedido) => galerias.listar(pedido || {}));
+atender('catalogo:parar', () => galerias.pararListado());
+atender('sitio:leer', (url) => sitioGuardado(String(url || '')));
+atender('sitio:sin-catalogo', (dato) => anotarSinCatalogo(dato || {}));
+atender('portapapeles', () => direccionDelPortapapeles());
 atender('biblioteca:quitar', (carpeta) => guardarConfig({ bibliotecas: config.bibliotecas.filter(c => c !== carpeta) }).bibliotecas);
 atender('tapa', ({ url, pagina }) => tapa(String(url || ''), String(pagina || '')));
 atender('carpeta', async () => {
@@ -2251,7 +2291,10 @@ app.whenReady().then(async () => {
       registro: () => registro, lecturas: () => verificados.lecturas(), dirDatos,
       // (0.12.4) la verificación de direcciones sin una ventana de página (lo mismo que contesta pagina:traer), el
       // freno que pasa de un pedido al siguiente (por sitio, en ms que faltan) y vaciarlo
-      traer: traerDirecciones, frenoVigente, olvidarFreno: () => verificadorDe().freno.clear() })
+      traer: traerDirecciones, frenoVigente, olvidarFreno: () => verificadorDe().freno.clear(),
+      // (0.12.5) el portapapeles (en las pruebas no se lee el de verdad) y lo que se sabe de cada sitio
+      simularPortapapeles: (t) => { portapapelesSimulado = String(t || ''); }, direccionDelPortapapeles,
+      olvidarSitios: () => guardarConfig({ sitios: {} }) })
       .catch((e) => { console.log('FALLA la prueba se cortó: ' + (e.stack || e)); return 1; });
     if (datosDePrueba) { try { fs.rmSync(datosDePrueba, { recursive: true, force: true }); } catch {} }      // (el crudo de las pruebas)
     app.exit(fallas ? 1 : 0);

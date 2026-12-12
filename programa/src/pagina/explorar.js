@@ -667,6 +667,11 @@
         // Links del mismo sitio que parecen llevar al listado completo ("Directorio", "Biblioteca"…):
         // primero los que lo dicen en su texto, después los que lo dicen en su dirección
         catalogos: catalogosDe(),
+        // (0.12.5, con la extensión 2.11.11) Las señales de listado de la página (si ya es un listado, su paginación
+        // con el total, y los links que pueden llevar al listado completo, con su puntaje) y sus links de serie con
+        // el título y la tapa de cada uno: con eso la interfaz clasifica la página y arma el catálogo
+        catalogo: typeof detectarCatalogo === 'function' ? detectarCatalogo() : null,
+        series: typeof linksDeSerie === 'function' ? linksDeSerie() : [],
         sigueCreciendo: sigue,                        // la página seguía cargando más al bajar: puede faltar
       };
     },

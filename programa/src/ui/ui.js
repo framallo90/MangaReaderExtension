@@ -33,8 +33,10 @@ function estado(texto, clase = '') {
 
 // ── Explorar ──
 // Analiza una dirección y la muestra. `nivel` es la posición de la ruta que ocupa.
-// Con `buscarCatalogo`, si la dirección es la portada de un sitio y tiene un link a su listado
-// completo ("Directorio", "Biblioteca"…), entra ahí sola: la portada suele mostrar solo una parte.
+// `buscarCatalogo` (0.12.5): con true (una dirección pegada, una reciente, un favorito), si la página no es un
+// capítulo, ni una serie, ni ya un listado, y trae links que pueden llevar al listado completo del sitio, se prueban
+// y se entra solo al que trae series; y si la página es un listado, se muestra como el catálogo, leído entero. Con
+// 'ver' (el link "El listado completo ›"), solo lo segundo: la entrada no encadena.
 // `nombre` es cómo se llama el título por el que se entró (para proponerlo como serie) y
 // `aMano` dice que la dirección se escribió o pegó: esas quedan anotadas como recientes.
 // `deGaleria`: se tocó la tapa de ese título en la galería del sitio (ahí su nombre manda: ver serieDelTitulo).
@@ -42,27 +44,36 @@ const esPortada = (url) => { try { return /^\/*$/.test(new URL(url).pathname); }
 async function ir(url, nivel = ruta.length, buscarCatalogo = false, nombre = '', aMano = false, deGaleria = false) {
   if (ocupado) return;
   galeriaDetras();                                 // (si la galería del sitio estaba a la vista, queda detrás)
+  if (nivel === 0) pararCatalogo();                // (otra dirección desde arriba: el listado que se leía ya no hace falta)
   ocupado = true;
   $('analizar').disabled = true;
   cerrarRevision();
   estado('Analizando la página…', 'trabajando');
   try {
-    let r = await mr.analizar(url), entre = '';
+    let r = await mr.analizar(url), entre = '', otros = [], aviso = '';
     anotarSitio(r);                                // (la portada, aunque después se entre sola al catálogo)
     if (aMano) mr.reciente({ url: r.url, titulo: r.titulo }).then(mostrarRecientes).catch(() => {});
     ruta = ruta.slice(0, nivel);
     ruta.push({ url: r.url, titulo: r.titulo || r.url });
-    // (en la portada de un sitio, una página "con pinta de capítulo" pero sin número de capítulo
-    // en el título ni en la dirección es más probablemente una portada con imágenes grandes)
-    if (buscarCatalogo && !(r.capitulo && r.capitulo.numero !== null) && r.catalogos?.length && esPortada(r.url)) {
-      const c = r.catalogos[0];
-      estado(`Encontré el catálogo ("${c.texto}"). Abriéndolo…`, 'trabajando');
-      try {
-        const r2 = await mr.analizar(c.url);
-        ruta.push({ url: r2.url, titulo: r2.titulo || c.texto });
-        r = r2;
-        entre = c.texto;
-      } catch {}                                   // si no abre, queda la portada
+    // (0.12.5) Se clasifica antes de dibujar; la vista sale de ahí
+    let clase = clasificar(r);
+    const desde = clase === 'portada' ? 'la portada' : 'la página';
+    if (buscarCatalogo === true && entraSola(r, clase)) {
+      // Si en este sitio ya falló, no se vuelve a probar en cada dirección: queda el link de texto
+      const sabido = await mr.sitio(r.url).catch(() => null);
+      if (!sabido || !sabido.sinCatalogo) {
+        const { mejor, probados } = await elegirCatalogo(r);
+        if (mejor) {
+          ruta.push({ url: mejor.r.url, titulo: mejor.r.titulo || mejor.c.texto });
+          otros = (r.catalogo.candidatos || []).filter(c => c.url !== mejor.c.url);
+          r = mejor.r;
+          clase = 'catalogo';
+          entre = mejor.c.texto;
+        } else {
+          await mr.sinCatalogo({ url: r.url, probados }).catch(() => {});
+          aviso = `Probé ${probados.map(p => `«${p.texto}»`).join(', ')} y no ${probados.length === 1 ? 'traía' : 'traían'} series: te dejo la página que pegaste.`;
+        }
+      }
     }
     $('url').value = r.url;
     // La serie: al entrar a un título desde una lista se propone su nombre, para que todos sus
@@ -77,9 +88,10 @@ async function ir(url, nivel = ruta.length, buscarCatalogo = false, nombre = '',
       else if (r.capitulo?.serie && !$('serie').value.trim()) proponerSerie(r.capitulo.serie);
       else if (!r.capitulo && !r.listas.some(l => l.tipo === 'capitulos')) proponerSerie('');
     }
-    mostrar(r);
+    if (buscarCatalogo && clase === 'catalogo') mostrarCatalogo(r, { entre, otros, desde });
+    else mostrar(r);
     if (nombre && !r.capitulo && !r.listas.some(l => l.tipo === 'capitulos')) estado(`No encontré la lista de capítulos de «${nombre}» en esta página. Si están en otra parte de la página o en otra dirección, probá abrirla desde las listas de abajo.`, 'error');
-    if (entre) estado(`Entré al catálogo que encontré en la portada ("${entre}"). ` + ayuda(r) + ' Para volver a la portada, usá la ruta de arriba.', 'bien');
+    if (aviso) estado(aviso + ' ' + ayuda(r), 'error');
   } catch (e) {
     estado('⚠️ ' + e.message, 'error');
   } finally {
@@ -153,6 +165,214 @@ function ayuda(r) {
   return (capitulos ? 'Tildá los capítulos que querés y tocá Descargar.' : 'Tocá un título para abrirlo y ver sus capítulos.') +
     (r.siguiente ? ' El listado sigue en más páginas: tocá "Traer más páginas".' : '') +
     (r.sigueCreciendo ? ' La página seguía cargando más al bajar: puede faltar algo.' : '');
+}
+
+// ── El catálogo del sitio (0.12.5) ──
+// Qué es una página, con las señales del análisis (de la extensión: detectarCatalogo y linksDeSerie):
+//   'capitulo'  un capítulo con número (o con pinta de capítulo, fuera de la portada)
+//   'serie'     la página de una serie: su primera lista es de capítulos
+//   'catalogo'  un listado de series (linksDeSerie con paginación, o muchas fuera de la portada)
+//   'portada'   la portada del sitio (muestra una parte: lo popular, lo último)
+//   'pagina'    cualquier otra
+function clasificar(r) {
+  if (r.capitulo && r.capitulo.numero !== null) return 'capitulo';
+  if (r.listas[0]?.tipo === 'capitulos') return 'serie';
+  if (r.catalogo?.esListado) return 'catalogo';
+  if (esPortada(r.url)) return 'portada';
+  return r.capitulo ? 'capitulo' : 'pagina';
+}
+// Se entra solo al listado si la página no es un capítulo, ni una serie, ni ya un listado, y trae candidatos
+const entraSola = (r, clase) => (clase === 'portada' || clase === 'pagina') && !!r.catalogo?.candidatos?.length;
+// Los candidatos (hasta tres, del mejor puntaje al peor) se prueban de a uno: gana el que trae series, y entre los
+// que traen, el más grande (las series de su primera página por las páginas que dice su paginación) y, si empatan,
+// el de mejor puntaje. Devuelve { mejor: { r, c } | null, probados: [{ url, texto, series, error }] }
+const PROBAR_CANDIDATOS = 3;
+async function elegirCatalogo(r) {
+  const probados = [];
+  let mejor = null;
+  for (const c of r.catalogo.candidatos.slice(0, PROBAR_CANDIDATOS)) {
+    estado(`Buscando el listado completo del sitio: pruebo «${c.texto}»…`, 'trabajando');
+    try {
+      const r2 = await mr.analizar(c.url);
+      const n = !r2.capitulo && Array.isArray(r2.series) ? r2.series.length : 0;
+      probados.push({ url: c.url, texto: c.texto, series: n });
+      if (n < 3) continue;
+      const pag = r2.catalogo?.paginacion || {};
+      const tam = n * Math.max(1, pag.total || (pag.siguiente ? 2 : 1));
+      if (!mejor || tam > mejor.tam || (tam === mejor.tam && c.puntaje > mejor.c.puntaje)) mejor = { r: r2, c, tam };
+    } catch (e) { probados.push({ url: c.url, texto: c.texto, series: 0, error: e.message }); }
+  }
+  return { mejor, probados };
+}
+
+let catalogo = null;          // el catálogo a la vista o detrás: { id, url, items, total, paginas, siguiente, cargando, estado, motivo, generos, genero, filtro, az, otros, ... }
+let catalogoIds = 0;
+let listando = null;          // la lectura del listado en curso (una por vez)
+const claveUrl = (u) => { try { const x = new URL(u); return x.origin + x.pathname.replace(/\/+$/, '') + x.search; } catch { return String(u || ''); } };
+function pararCatalogo() { if (catalogo && catalogo.cargando) mr.catalogo.parar().catch(() => {}); }
+// Muestra el catálogo con su primera página, y lee el resto (cada página que llega se suma, sin repetir)
+function mostrarCatalogo(r, extra = {}) {
+  const k = r.catalogo || {}, pag = k.paginacion || {};
+  // Los géneros (y demás filtros) de la página: filtran el catálogo, no lo reemplazan
+  // (sin el listado mismo ni los otros listados del sitio: "Populares" no es un género)
+  const vistosG = new Set([r.url, ...(extra.otros || []).map(o => o.url), ...(k.candidatos || []).map(o => o.url)].map(claveUrl)), generos = [];
+  for (const l of r.listas.filter(x => x.tipo === 'filtros')) for (const i of l.items) if (!vistosG.has(claveUrl(i.url))) { vistosG.add(claveUrl(i.url)); generos.push({ url: i.url, texto: i.texto }); }
+  const lista = { id: 'catalogo', tipo: 'titulos', nombre: 'Catálogo', items: [] };
+  // (una página del medio del listado: se lee entero desde la primera, y al terminar queda en el orden del sitio)
+  const desdeLaPrimera = (pag.actual || 1) > 1 && !!pag.primera;
+  const c = catalogo = { id: ++catalogoIds, url: r.url, items: [], vistas: new Set(), total: pag.total || null, paginas: desdeLaPrimera ? 0 : 1,
+    siguiente: (desdeLaPrimera ? pag.primera : pag.siguiente) || '', desdeLaPrimera,
+    cargando: false, estado: 'completa', motivo: '', porque: '', detalle: '', generos: generos.slice(0, 80), genero: null, filtro: null, porGenero: new Map(),
+    filtrando: false, az: !!k.az, otros: extra.otros || [], entre: extra.entre || '', desde: extra.desde || 'la página', lista,
+    actual: { ...r, listas: [lista], siguiente: '', esCatalogo: true } };
+  ruta[ruta.length - 1].catalogo = c.id;
+  sumarAlCatalogo(c, r.series || []);
+  ordenarCatalogo(c);
+  mostrar(c.actual);
+  const falta = c.total ? c.paginas < c.total : !!c.siguiente;
+  if (falta && c.siguiente) leerElResto(c);
+  else { if (falta) Object.assign(c, { estado: 'incompleta', motivo: 'la paginación no dice cuál es la página siguiente' }); decirCatalogo(); }
+}
+function sumarAlCatalogo(c, series) {
+  for (const s of series || []) {
+    const k = claveUrl(s.url);
+    if (!s.url || c.vistas.has(k)) continue;
+    c.vistas.add(k);
+    c.items.push({ url: s.url, texto: s.titulo || s.url, detalle: '', imagen: s.tapa || '' });
+  }
+}
+// El orden: el del sitio (el de sus páginas), o por letra si el índice va de la A a la Z. Con un género elegido, solo esas
+function ordenarCatalogo(c) {
+  let items = c.filtro ? c.items.filter(i => c.filtro.has(claveUrl(i.url))) : c.items.slice();
+  if (c.az) items = items.sort((a, b) => a.texto.localeCompare(b.texto, 'es', { sensitivity: 'base', numeric: true }));
+  c.lista.items = items;
+}
+const enElCatalogo = () => !!(catalogo && actual && actual === catalogo.actual);
+let catalogoLuego = 0;
+function dibujarCatalogoLuego() {
+  clearTimeout(catalogoLuego);
+  catalogoLuego = setTimeout(() => { if (!catalogo) return; ordenarCatalogo(catalogo); if (enElCatalogo()) { dibujar(); mirarTitulos(); decirCatalogo(); } }, 150);
+}
+async function leerElResto(c) {
+  if (c.cargando || !c.siguiente) return;
+  Object.assign(c, { cargando: true, estado: '', motivo: '', detalle: '' });
+  if (enElCatalogo()) { dibujar(); decirCatalogo(); }
+  if (listando) await listando.catch(() => {});   // (la lectura de otro catálogo, que se estaba parando)
+  let res;
+  // (lo que ya se tiene cuenta para ver si una página repite; leyendo desde la primera, todavía no)
+  const desdeCero = c.desdeLaPrimera && !c.paginas;
+  try {
+    listando = mr.catalogo.listar({ url: c.siguiente, paginas: c.paginas, total: c.total, vistas: desdeCero ? [] : c.items.map(i => i.url), id: c.id });
+    res = await listando;
+  } catch (e) {
+    res = { estado: 'incompleta', motivo: e.message, porque: 'error', paginas: c.paginas, total: c.total, siguiente: c.siguiente, series: [] };
+  } finally { listando = null; }
+  sumarAlCatalogo(c, res.series);
+  if (desdeCero && res.series.length) {
+    const orden = new Map(res.series.map((s, k) => [claveUrl(s.url), k]));
+    c.items.sort((a, b) => (orden.get(claveUrl(a.url)) ?? 1e9) - (orden.get(claveUrl(b.url)) ?? 1e9));
+  }
+  Object.assign(c, { cargando: false, paginas: res.paginas, total: res.total || c.total, siguiente: res.siguiente || '', estado: res.estado, motivo: res.motivo || '', porque: res.porque || '', detalle: '' });
+  ordenarCatalogo(c);
+  if (catalogo === c && enElCatalogo()) { dibujar(); mirarTitulos(); decirCatalogo(); }
+}
+mr.catalogo.alAvanzar((ev) => {
+  const c = catalogo;
+  if (!c || !ev || ev.id !== c.id) return;
+  if (Array.isArray(ev.nuevos) && ev.nuevos.length) sumarAlCatalogo(c, ev.nuevos);
+  if (ev.paginas) c.paginas = ev.paginas;
+  if (ev.total) c.total = ev.total;
+  c.detalle = ev.detalle || '';
+  if (ev.terminado) return;
+  dibujarCatalogoLuego();
+});
+// Lo que dice el estado, según cómo va el catálogo. Mientras lee el resto no se presenta como catálogo
+function decirCatalogo() {
+  const c = catalogo;
+  if (!c || !enElCatalogo()) return;
+  const n = c.items.length, paginas = plural(c.paginas, 'página', 'páginas');
+  const entre = c.entre ? `Entré al catálogo que encontré en ${c.desde} ("${c.entre}")` : 'El catálogo del sitio';
+  if (c.cargando) return estado(`${c.entre ? `Encontré el listado completo ("${c.entre}")` : 'Esta página es un listado'}: leo el resto de sus páginas antes de dártelo por completo. Por ahora, ${plural(n, 'serie', 'series')}.`, 'trabajando');
+  if (c.filtrando) return estado(`Leyendo el listado de «${c.genero.texto}»…`, 'trabajando');
+  if (c.estado === 'incompleta') return estado(`${c.entre ? `Encontré el listado completo ("${c.entre}"), pero ` : ''}se listaron ${c.total ? `${c.paginas} de ${c.total} páginas` : paginas} (${c.motivo || 'se cortó'}): ${plural(n, 'serie', 'series')} hasta acá.${c.siguiente ? ' Tocá "Seguir" para leer lo que falta.' : ''}`, 'error');
+  const genero = c.genero && c.filtro ? ` Con «${c.genero.texto}»: ${plural(c.lista.items.length, 'serie', 'series')}.` : '';
+  estado(`${entre}: ${plural(n, 'serie', 'series')} en ${paginas}${c.motivo ? ` (${c.motivo}, y ahí paré)` : ''}.${genero} ` + ayuda(c.actual), 'bien');
+}
+// Un género: se lee su listado con el mismo recorrido y el catálogo queda filtrado a esas series (sin salir de él)
+async function filtrarPorGenero(g) {
+  const c = catalogo;
+  if (!c || c.cargando || c.filtrando) return;
+  if (!g || (c.genero && c.genero.url === g.url)) { c.genero = null; c.filtro = null; ordenarCatalogo(c); dibujar(); decirCatalogo(); return; }
+  c.genero = g;
+  if (!c.porGenero.has(g.url)) {
+    c.filtrando = true;
+    dibujar();
+    decirCatalogo();
+    try {
+      if (listando) await listando.catch(() => {});
+      listando = mr.catalogo.listar({ url: g.url, id: -c.id });
+      const res = await listando;
+      c.porGenero.set(g.url, new Set(res.series.map(s => claveUrl(s.url))));
+    } catch (e) {
+      c.genero = null;
+      estado('⚠️ ' + e.message, 'error');
+    } finally { listando = null; c.filtrando = false; }
+  }
+  c.filtro = c.genero ? c.porGenero.get(c.genero.url) : null;
+  ordenarCatalogo(c);
+  if (enElCatalogo()) { dibujar(); if (c.genero) decirCatalogo(); }
+}
+// Lo de arriba de la lista en el catálogo: el cartel mientras carga (con Parar), cuántas páginas se listaron si la
+// cuenta no cerró (con Seguir), los géneros y los otros listados del sitio (en texto)
+function dibujarCatalogo() {
+  const c = enElCatalogo() ? catalogo : null;
+  $('catalogo').hidden = !c;
+  if (!c) return;
+  $('catCarga').hidden = !c.cargando;
+  $('catCargaTexto').textContent = c.cargando ? `cargando el resto · ${c.total ? `${c.paginas} de ${c.total}` : c.paginas} ${c.paginas === 1 && !c.total ? 'página' : 'páginas'}${c.detalle ? ` · ${c.detalle}` : ''}` : '';
+  const corto = !c.cargando && c.estado === 'incompleta';
+  $('catFin').hidden = !corto;
+  $('catFinTexto').textContent = corto ? `se listaron ${c.total ? `${c.paginas} de ${c.total}` : c.paginas} ${c.paginas === 1 && !c.total ? 'página' : 'páginas'}` : '';
+  $('catSeguir').hidden = !corto || !c.siguiente;
+  $('catGeneros').hidden = !c.generos.length;
+  const chip = (g, texto) => {
+    const b = el('button', { type: 'button', textContent: texto, className: (c.genero ? c.genero.url === (g && g.url) : !g) ? 'on' : '', disabled: c.cargando || c.filtrando,
+      title: g ? `Solo las series de «${g.texto}» (sin salir del catálogo)` : 'Todas las series del catálogo' });
+    b.addEventListener('click', () => filtrarPorGenero(g));
+    return b;
+  };
+  $('catGeneros').replaceChildren(...(c.generos.length ? [chip(null, 'Todas'), ...c.generos.map(g => chip(g, g.texto))] : []));
+  $('catOtros').hidden = !c.otros.length;
+  $('catOtros').replaceChildren(...(c.otros.length ? [el('span', { textContent: 'Otros listados del sitio: ' }), ...c.otros.flatMap((o, k) => {
+    const a = el('a', { href: '#', className: 'pistaTexto', textContent: `${o.texto} ›`, title: o.url });
+    a.addEventListener('click', (e) => { e.preventDefault(); ir(o.url, ruta.length - 1, 'ver'); });
+    return k ? [el('span', { textContent: ' · ' }), a] : [a];
+  })] : []));
+}
+// Volver al catálogo por la ruta: como quedó (sin volver a leerlo)
+function volverAlCatalogo(i) {
+  ruta = ruta.slice(0, i + 1);
+  $('url').value = catalogo.url;
+  proponerSerie('');
+  mostrar(catalogo.actual);
+  decirCatalogo();
+}
+// (pegar una dirección la analiza, sin tocar Analizar; y al abrir, la del portapapeles si es de un sitio conocido)
+let alPegar = 0;
+function analizarLoEscrito() {
+  let url = $('url').value.trim();
+  if (!url) return;
+  if (!/^[a-z][a-z0-9+.-]*:/i.test(url)) url = 'https://' + url;          // "sitio.com/serie" → "https://sitio.com/serie"
+  ir(url, 0, true, '', true);
+}
+async function mirarPortapapeles() {
+  try {
+    const u = await mr.portapapeles();
+    if (!u || $('url').value.trim()) return '';
+    $('url').value = u;
+    analizarLoEscrito();
+    return u;
+  } catch { return ''; }
 }
 
 // Lee hasta `max` páginas siguientes del listado y suma lo que encuentre a lo que ya está.
@@ -298,7 +518,11 @@ function dibujar() {
   // Ruta
   $('ruta').replaceChildren(...ruta.flatMap((p, i) => {
     const b = el('button', { type: 'button', textContent: p.titulo, title: p.url });
-    b.addEventListener('click', () => { if (p.url && i < ruta.length - 1) ir(p.url, i); });
+    b.addEventListener('click', () => {
+      if (!p.url || i >= ruta.length - 1) return;
+      if (p.catalogo && catalogo && catalogo.id === p.catalogo && !ocupado) volverAlCatalogo(i);     // (0.12.5) el catálogo, como quedó
+      else ir(p.url, i);
+    });
     return i ? [el('span', { className: 'sep', textContent: '›' }), b] : [b];
   }));
   $('inicio').hidden = !!actual || !recientes.length;
@@ -312,17 +536,23 @@ function dibujar() {
   }
 
   // Links al listado completo del sitio, si la página los tiene (también cuando parece un
-  // capítulo: si en realidad era una portada, por acá se sale)
-  // Y el buscador del sitio, si se le encontró uno en esta página o en otra de antes
-  const pistas = actual?.catalogos || [], buscador = buscadorActual();
+  // capítulo: si en realidad era una portada, por acá se sale). Y el buscador del sitio, si se le
+  // encontró uno en esta página o en otra de antes.
+  // (0.12.5) En el catálogo no van: ya se está ahí. Fuera de él son texto, no botones: "El listado completo ›" (el
+  // mejor candidato de la extensión, detectarCatalogo) y, al lado, los otros. Tocarlo muestra ese listado como el
+  // catálogo, sin volver a saltar de ahí (la entrada no encadena).
+  const enCat = enElCatalogo();
+  const pistas = enCat ? [] : (actual?.catalogo?.candidatos?.length ? actual.catalogo.candidatos : actual?.catalogos || []).slice(0, 3);
+  const buscador = enCat ? null : buscadorActual();
   $('pistas').hidden = !pistas.length && !buscador;
   $('pistasLinks').hidden = !pistas.length;
-  $('pistasLinks').replaceChildren(el('span', { className: 'pista', textContent: '📚 El catálogo del sitio:' }), ...pistas.map(c => {
-    const b = el('button', { type: 'button', textContent: c.texto + ' ›', title: c.url });
-    b.addEventListener('click', () => ir(c.url));
-    return b;
+  $('pistasLinks').replaceChildren(...pistas.flatMap((c, k) => {
+    const a = el('a', { href: '#', className: 'pistaTexto', textContent: k ? `${c.texto} ›` : 'El listado completo ›', title: `${c.texto} · ${c.url}` });
+    a.addEventListener('click', (e) => { e.preventDefault(); ir(c.url, ruta.length, 'ver'); });
+    return k ? [el('span', { className: 'tenue', textContent: '·' }), a] : [a];
   }));
   $('buscarSitio').hidden = !buscador;
+  dibujarCatalogo();
 
   // Listas encontradas
   const listas = actual?.listas || [];
@@ -1428,13 +1658,11 @@ let galAvisoTapas = 0;
 const alMoverGaleria = () => { clearTimeout(galAvisoTapas); galAvisoTapas = setTimeout(() => { if (!$('galeria').hidden) pedirGalTapas(); }, 120); };
 $('galLista').addEventListener('scroll', alMoverGaleria);
 addEventListener('resize', alMoverGaleria);
-$('buscar').addEventListener('submit', (e) => {
-  e.preventDefault();
-  let url = $('url').value.trim();
-  if (!url) return;
-  if (!/^[a-z][a-z0-9+.-]*:/i.test(url)) url = 'https://' + url;          // "sitio.com/serie" → "https://sitio.com/serie"
-  ir(url, 0, true, '', true);
-});
+$('buscar').addEventListener('submit', (e) => { e.preventDefault(); analizarLoEscrito(); });
+// (0.12.5) Pegar en el campo de la dirección la analiza a los 150 ms, sin tocar Analizar
+$('url').addEventListener('paste', () => { clearTimeout(alPegar); alPegar = setTimeout(analizarLoEscrito, 150); });
+$('catParar').addEventListener('click', () => { if (catalogo && catalogo.cargando) { $('catCargaTexto').textContent = 'parando…'; mr.catalogo.parar().catch(() => {}); } });
+$('catSeguir').addEventListener('click', () => { if (catalogo) leerElResto(catalogo); });
 $('verPegar').addEventListener('click', () => { $('pegar').hidden = !$('pegar').hidden; $('guardados').hidden = $('historial').hidden = true; if (!$('pegar').hidden) $('links').focus(); });
 $('usarLinks').addEventListener('click', usarLinks);
 $('verGuardados').addEventListener('click', () => {
@@ -1600,3 +1828,4 @@ mr.seguidas().then((l) => { siguiendo = l; dibujarSiguiendo(); });
 mr.carpetas().then(c => avisarCarpetas(c.sinMirar)).catch(() => {});
 mr.pausa().then(mostrarPausa).catch(() => {});
 $('url').focus();
+mirarPortapapeles();                               // (0.12.5) una dirección de un sitio conocido en el portapapeles: se usa

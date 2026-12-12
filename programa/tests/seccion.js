@@ -3,8 +3,9 @@
 // unos cuatro. Sirve para iterar sobre una sección y para probarla contra el programa empaquetado o
 // instalado, que no trae las pruebas adentro (se le pasan con --pruebas=<carpeta>).
 //
-// Uso: node tests/seccion.js [galeria | cortar | capitulos | trabajo | paginas] [--ejecutable="<…>\Manga Reader.exe"]
+// Uso: node tests/seccion.js [galeria | cortar | capitulos | trabajo | paginas | catalogo] [--ejecutable="<…>\Manga Reader.exe"]
 //   galeria             "La galería del sitio" (si no se dice ninguna)
+//   catalogo            "El catálogo del sitio" (0.12.5: pegar la dirección de un sitio muestra su catálogo entero)
 //   cortar              "Cancelar y reintentar en medio de una bajada"
 //   trabajo             "No perder trabajo" (0.12.0: contar, verificar, el crudo, el espacio, Revisar carpeta)
 //   paginas             "Encontrar las páginas" (0.12.0, fase 2: los lectores de una página por vez, la secuencia,
@@ -26,7 +27,8 @@ const ejecutable = (process.argv.find(a => a.startsWith('--ejecutable=')) || '')
 if (ejecutable && !fs.existsSync(ejecutable)) { console.error('No encuentro ' + ejecutable); process.exit(1); }
 // Cada sección va desde su título hasta el de la parte que le sigue en prueba.js
 const SECCIONES = {
-  galeria: { nombre: 'la galería', desde: '    // ── (0.11.0) La galería del sitio ──', hasta: '    // Favoritos: filtros por tipo y por idioma' },
+  galeria: { nombre: 'la galería', desde: '    // ── (0.11.0) La galería del sitio ──', hasta: '    // ── (0.12.5) El catálogo del sitio ──' },
+  catalogo: { nombre: 'el catálogo del sitio', desde: '    // ── (0.12.5) El catálogo del sitio ──', hasta: '    // Favoritos: filtros por tipo y por idioma' },
   cortar: { nombre: 'cancelar y reintentar', desde: '    // ── (0.10.4) Cancelar y reintentar en medio de una bajada ──', hasta: '    // ── (0.12.0) No perder trabajo ──' },
   trabajo: { nombre: 'no perder trabajo', desde: '    // ── (0.12.0) No perder trabajo ──', hasta: '    // ── (0.12.0, fase 2) Encontrar las páginas ──' },
   paginas: { nombre: 'encontrar las páginas', desde: '    // ── (0.12.0, fase 2) Encontrar las páginas ──', hasta: '    // ── (0.11.0) La galería del sitio ──' },

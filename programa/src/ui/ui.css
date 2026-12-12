@@ -75,6 +75,18 @@ aside h2 { margin: 6px 0 0; font-size: 13px; color: #a0c4ff; text-transform: upp
 .tarjeta span { margin-left: 8px; color: #8fa6d8; font-size: 12px; }
 
 #pistas button { padding: 4px 10px; font-size: 12px; border-color: #667eea; color: #fff; }
+/* (0.12.5) El listado completo, en texto; y el catálogo: el cartel mientras carga, la cuenta que no cerró y los géneros */
+a.pistaTexto { color: #a0c4ff; font-size: 13px; text-decoration: none; }
+a.pistaTexto:hover { text-decoration: underline; }
+#pistasLinks { gap: 6px; }
+#catalogo { display: flex; flex-direction: column; gap: 6px; }
+#catCarga { color: #f39c12; font-size: 13px; }
+#catFin { color: #ff8a7a; font-size: 13px; }
+#catCarga button, #catFin button { padding: 3px 10px; font-size: 12px; }
+#catGeneros { flex-wrap: wrap; gap: 5px; }
+#catGeneros button { padding: 3px 9px; border-radius: 14px; font-size: 12px; background: #0f1a33; color: #b9c2d8; }
+#catGeneros button.on { background: #667eea; border-color: #667eea; color: #fff; font-weight: 600; }
+#catOtros { font-size: 12px; }
 #tabs { display: flex; flex-wrap: wrap; gap: 6px; }
 #tabs button { padding: 5px 10px; border-radius: 14px; font-size: 12px; background: #0f1a33; color: #b9c2d8; max-width: 300px; overflow: hidden; text-overflow: ellipsis; }
 #tabs button.on { background: #667eea; border-color: #667eea; color: #fff; font-weight: 600; }

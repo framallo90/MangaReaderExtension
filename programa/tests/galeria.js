@@ -264,6 +264,69 @@ async function probarGaleria(eq) {
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
+
+  // (0.12.5) El catálogo: el mismo camino de la galería (caminar), en memoria. Cada página da sus series (linksDeSerie)
+  // y su paginación (detectarCatalogo). Corta al llegar al total, con una página vacía, con una que repite, con una que
+  // no abre, y en el tope (el de la galería, 5.000), y lo dice
+  {
+    const S = 'https://cat.example';
+    const hacer = (paginas, { total = null } = {}) => {
+      const pedidos = [], avisos = [];
+      const g = crearGalerias({
+        PRUEBA: true, archivo: () => '', espera: async () => {}, pausa: 0, falta: () => 0, frenar: () => {},
+        abrirPagina: async (url) => { pedidos.push(url.replace(S, '')); return { url, isDestroyed: () => false, destroy() {} }; },
+        pedir: async (win, pedido) => {
+          if (pedido !== 'explorar') return pedido === 'paginasNumeradas' ? { actual: 1, mayor: 1, mas: false } : null;
+          const n = +(new URL(win.url).searchParams.get('p') || 1);
+          if (paginas[n - 1] === undefined) throw new Error('La página respondió HTTP 404');
+          return { url: win.url, titulo: 'Listado', capitulo: null, catalogos: [], listas: [], sigueCreciendo: false, siguiente: '',
+            series: paginas[n - 1].map(x => ({ url: `${S}/serie/${x.toLowerCase()}/`, titulo: x, tapa: '' })),
+            catalogo: { paginacion: { actual: n, total, siguiente: `${S}/lista/?p=${n + 1}` } } };
+        },
+        revisarTitulos: () => [], novedadesDe: async () => ({}), encolar: () => 0, avisar: () => {}, avisarListado: (e) => avisos.push(e),
+      });
+      return { g, pedidos, avisos };
+    };
+    const ver = (r) => `${r.estado} (${r.motivo || '-'}) · ${r.paginas}${r.total ? ' de ' + r.total : ''} · ${r.series.map(s => s.titulo).join(', ')}`;
+    // (cada una sigue aunque otra falle: contra una versión sin listar, el rojo se ve entero)
+    const probar = async (etiqueta, esperado, fn) => { let g; try { g = await fn(); } catch (e) { g = 'falló: ' + String(e.message || e); } eq(etiqueta, g, esperado); };
+    let x;
+    await probar('(0.12.5) el catálogo lee hasta el total de la paginación, aunque la última página diga que sigue', 'completa (-) · 3 de 3 · A, B, C, D · pidió: /lista/ /lista/?p=2 /lista/?p=3', async () => {
+      x = hacer([['A', 'B'], ['C'], ['D']], { total: 3 });
+      return `${ver(await x.g.listar({ url: S + '/lista/' }))} · pidió: ${x.pedidos.join(' ')}`;
+    });
+    await probar('  avisa cada página con sus series nuevas, y al final que terminó', 'leo 1 1:AB leo 2 2:C leo 3 3:D fin',
+      async () => x.avisos.map(a => (a.terminado ? 'fin' : a.leyendo ? `leo ${a.leyendo}` : `${a.paginas}:${(a.nuevos || []).map(s => s.titulo).join('')}`)).join(' '));
+    await probar('  una página vacía corta (y sin total, el listado queda terminado)', 'completa (la página 2 vino vacía) · 2 · A, B · pidió: /lista/ /lista/?p=2', async () => {
+      x = hacer([['A', 'B'], [], ['C']]);
+      return `${ver(await x.g.listar({ url: S + '/lista/' }))} · pidió: ${x.pedidos.join(' ')}`;
+    });
+    await probar('  una que repite lo de antes corta, y no cuenta como leída', 'completa (la página 2 repetía lo de antes) · 1 · A, B · pidió: /lista/ /lista/?p=2', async () => {
+      x = hacer([['A', 'B'], ['B', 'A'], ['C']]);
+      return `${ver(await x.g.listar({ url: S + '/lista/' }))} · pidió: ${x.pedidos.join(' ')}`;
+    });
+    await probar('  una que no abre (un 404) corta; con el total sin cumplir queda incompleta, y se sigue desde esa', 'incompleta (la página 3 del listado no abrió (La página respondió HTTP 404)) · 2 de 4 · A, B · sigue en /lista/?p=3', async () => {
+      x = hacer([['A'], ['B']], { total: 4 });
+      const r = await x.g.listar({ url: S + '/lista/' });
+      return `${ver(r)} · sigue en ${r.siguiente.replace(S, '')}`;
+    });
+    await probar('  seguir desde ahí: con lo ya leído (las páginas y las series), la cuenta cierra', 'completa (-) · 4 de 4 · C, D · pidió: /lista/?p=3 /lista/?p=4', async () => {
+      x = hacer([['A'], ['B'], ['C'], ['D']], { total: 4 });
+      return `${ver(await x.g.listar({ url: S + '/lista/?p=3', paginas: 2, total: 4, vistas: [S + '/serie/a/', S + '/serie/b'] }))} · pidió: ${x.pedidos.join(' ')}`;
+    });
+    await probar('  el tope corta y lo dice (el de siempre es el de la galería: 5.000 páginas)', 'incompleta (llegué al tope de 3 páginas por corrida y el listado sigue) · 3 · T0, T1, T2 · sigue en /lista/?p=4 · tope de siempre: 5000', async () => {
+      x = hacer(Array.from({ length: 9 }, (_, i) => ['T' + i]));
+      const r = await x.g.listar({ url: S + '/lista/', tope: 3 });
+      return `${ver(r)} · sigue en ${r.siguiente.replace(S, '')} · tope de siempre: ${(await hacer([['A']]).g.listar({ url: S + '/lista/' })).tope}`;
+    });
+    await probar('  uno por vez: otro mientras se lee uno no empieza', 'Ya se está leyendo un listado', async () => {
+      x = hacer([['A', 'B'], ['C']]);
+      const primero = x.g.listar({ url: S + '/lista/' });
+      const otro = await x.g.listar({ url: S + '/lista/' }).then(() => 'empezó', (e) => e.message);
+      await primero;
+      return otro;
+    });
+  }
 }
 
 module.exports = { probarGaleria };

@@ -157,6 +157,14 @@
           <button id="buscarBoton" type="submit">Buscar</button>
         </form>
       </div>
+      <!-- (0.12.5) El catálogo del sitio: mientras lee el resto del listado, el cartel con Parar; si la cuenta no cerró,
+           cuántas páginas se listaron y Seguir; los géneros (filtran el catálogo, no salen de él) y los otros listados -->
+      <div id="catalogo" hidden>
+        <div id="catCarga" class="barra" hidden><span id="catCargaTexto"></span><button id="catParar" type="button">Parar</button></div>
+        <div id="catFin" class="barra" hidden><span id="catFinTexto"></span><button id="catSeguir" type="button" title="Sigue leyendo el listado desde donde quedó">Seguir</button></div>
+        <div id="catGeneros" class="barra" hidden></div>
+        <div id="catOtros" class="tenue" hidden></div>
+      </div>
       <div id="capitulo" class="tarjeta" hidden>
         <div><b id="capNombre"></b><span id="capDatos"></span></div>
         <div class="barra">

@@ -269,6 +269,68 @@ function crearGalerias(d) {
     return { nuevos, creados };
   }
 
+  // El camino por las páginas de un listado (0.12.5: lo comparten la galería y el catálogo). De una página a la
+  // otra pasa por el enlace a la siguiente que lee la exploración (`siguiente`) o, si el listado solo trae números,
+  // por el que sigue (la paginación de detectarCatalogo, de la extensión 2.11.11). Nunca vuelve a una página leída.
+  //   c             la corrida (cancelada, la ventana abierta)
+  //   r             la primera página, ya analizada (o null: se empieza abriendo `siguiente`)
+  //   siguiente     la dirección por la que se empieza si no hay `r`
+  //   tope          cuántas páginas se leen en esta corrida, como mucho
+  //   numero()      el número de la página que se va a leer (para decirlo)
+  //   familia()     lo que se le pasa a analizar
+  //   leyendo()     antes de abrir cada página (para avisar)
+  //   sumar(r)      lo que hace cada página: devuelve { nuevos, vacia }
+  //   sinNuevos     cuántas páginas seguidas sin nada nuevo cortan (la galería, 2; el catálogo, 1: repetía)
+  //   vacia         (el catálogo) una página sin ningún título corta
+  //   llego()       (el catálogo) ya se leyeron las páginas que dice la paginación: se para
+  //   guardar(sigue, n)  después de cada página (la galería guarda cada tanto)
+  // Devuelve { estado: 'completa' | 'incompleta', motivo, siguiente, porque: 'tope' | 'cancelada' | 'esperar' |
+  // 'error' | 'vacia' | 'repetia' | 'total' | 'numeradas' | 'crecia' | '' }
+  async function caminar(o) {
+    const leidas = new Set();
+    let r = o.r || null, siguiente = o.siguiente || '', sinNuevos = 0, deEstaCorrida = 0;
+    const fin = (estado, motivo, sigue = '', porque = '') => ({ estado, motivo, siguiente: sigue, porque });
+    for (;;) {
+      if (!r) {
+        if (deEstaCorrida >= o.tope) return fin('incompleta', `llegué al tope de ${o.tope} ${o.tope === 1 ? 'página' : 'páginas'} por corrida y el listado sigue`, siguiente, 'tope');
+        if (deEstaCorrida) await d.espera(d.pausa);
+        if (o.c.cancelada) return fin('incompleta', 'la cancelaste', siguiente, 'cancelada');
+        o.leyendo();
+        try { r = await analizar(siguiente, o.c, o.familia()); }
+        catch (e) {
+          if (e.cancelada) return fin('incompleta', 'la cancelaste', siguiente, 'cancelada');
+          if (e.esperar) return fin('incompleta', `el sitio pidió esperar (HTTP ${e.esperar.status}) en la página ${o.numero()} del listado`, siguiente, 'esperar');
+          return fin('incompleta', `la página ${o.numero()} del listado no abrió (${String(e.message || e)})`, siguiente, 'error');
+        }
+      }
+      const numero = o.numero();
+      leidas.add(claveDe(r.url));
+      if (siguiente) leidas.add(claveDe(siguiente));
+      deEstaCorrida++;
+      const { nuevos, vacia } = o.sumar(r);
+      sinNuevos = nuevos ? 0 : sinNuevos + 1;
+      const pag = (r.catalogo && r.catalogo.paginacion) || {};
+      const proxima = r.siguiente || pag.siguiente || '';
+      const sigue = proxima && !leidas.has(claveDe(proxima)) ? proxima : '';
+      const crecia = !!r.sigueCreciendo, numeradas = r.numeradas && r.numeradas.mas ? r.numeradas : null;
+      r = null;
+      if (o.c.cancelada) return fin('incompleta', 'la cancelaste', sigue, 'cancelada');
+      if (o.vacia && vacia) return fin('completa', `la página ${numero} vino vacía`, sigue, 'vacia');
+      if (sinNuevos >= o.sinNuevos) {
+        return o.sinNuevos === 1 ? fin('completa', `la página ${numero} repetía lo de antes`, sigue, 'repetia')
+          : fin('completa', 'paré porque dos páginas seguidas no traían ningún título nuevo');
+      }
+      if (o.llego && o.llego()) return fin('completa', '', '', 'total');
+      if (!sigue) {
+        if (numeradas) return fin('incompleta', `el listado sigue en páginas numeradas (por lo menos hasta la ${numeradas.mayor}), pero no tiene un enlace a la página siguiente que la exploración sepa seguir`, '', 'numeradas');
+        if (crecia) return fin('incompleta', 'la página seguía cargando más títulos al bajar cuando dejé de bajar: puede faltar el final', '', 'crecia');
+        return fin('completa', '');
+      }
+      siguiente = sigue;
+      if (o.guardar) o.guardar(sigue, deEstaCorrida);
+    }
+  }
+
   // El recorrido. `modo`: 'nueva' (desde la dirección pegada), 'refrescar' (de nuevo desde el
   // principio del listado guardado) o 'seguir' (desde donde quedó la corrida anterior).
   // Devuelve { galeria } o, si desde la dirección pegada no se llegó a ningún listado,
@@ -280,7 +342,6 @@ function crearGalerias(d) {
     tope = Math.min(Math.max(1, Math.floor(+tope) || TOPE_DEFECTO), TOPE_MAX);
     const c = corrida = { sitio: sitioDeUrl(url), cancelada: false, win: null, avance: () => {} };
     let g = modo === 'nueva' ? null : deSitio(url);
-    let deEstaCorrida = 0;                          // páginas del listado leídas en esta corrida (las que cuenta el tope)
     const avisar = (extra = {}) => d.avisar({ sitio: c.sitio, recorriendo: true, paginas: g ? g.paginas : 0, titulos: g ? g.titulos.length : 0, detalle: '', ...extra });
     c.avance = avisar;
     try {
@@ -306,48 +367,25 @@ function crearGalerias(d) {
         g.motivo = '';
       }
       const porClave = new Map(g.titulos.map(t => [claveDe(t.url), t]));
-      const leidas = new Set();
-      let sinNuevos = 0;
-      const cerrar = (estado, motivo, sigue = '') => { g.estado = estado; g.motivo = motivo; g.siguiente = sigue; };
-      for (;;) {
-        if (!r) {
-          if (deEstaCorrida >= tope) { cerrar('incompleta', `llegué al tope de ${tope} ${tope === 1 ? 'página' : 'páginas'} por corrida y el listado sigue`, siguiente); break; }
-          if (deEstaCorrida) await d.espera(d.pausa);
-          if (c.cancelada) { cerrar('incompleta', 'la cancelaste', siguiente); break; }
-          avisar({ detalle: `leyendo la página ${g.paginas + 1} del listado…` });
-          try { r = await analizar(siguiente, c, { ids: g.listaIds || [], conTapas: g.conTapas ?? null }); }
-          catch (e) {
-            if (e.cancelada) cerrar('incompleta', 'la cancelaste', siguiente);
-            else if (e.esperar) cerrar('incompleta', `el sitio pidió esperar (HTTP ${e.esperar.status}) en la página ${g.paginas + 1} del listado`, siguiente);
-            else cerrar('incompleta', `la página ${g.paginas + 1} del listado no abrió (${String(e.message || e)})`, siguiente);
-            break;
-          }
-        }
-        leidas.add(claveDe(r.url));
-        if (siguiente) leidas.add(claveDe(siguiente));
-        g.paginas++;
-        deEstaCorrida++;
-        const { nuevos, creados } = sumar(g, r, porClave);
-        sinNuevos = nuevos ? 0 : sinNuevos + 1;
-        // (a la ventana le van solo los títulos que sumó esta página: la galería entera puede tener miles)
-        avisar({ inicio: g.inicio, nuevos: publicos(creados) });
-        const sigue = r.siguiente && !leidas.has(claveDe(r.siguiente)) ? r.siguiente : '';
-        const crecia = !!r.sigueCreciendo, numeradas = r.numeradas && r.numeradas.mas ? r.numeradas : null;
-        r = null;
-        if (c.cancelada) { cerrar('incompleta', 'la cancelaste', sigue); break; }
-        if (sinNuevos >= SIN_NUEVOS_PARA_CORTAR) { cerrar('completa', 'paré porque dos páginas seguidas no traían ningún título nuevo'); break; }
-        if (!sigue) {
-          if (numeradas) cerrar('incompleta', `el listado sigue en páginas numeradas (por lo menos hasta la ${numeradas.mayor}), pero no tiene un enlace a la página siguiente que la exploración sepa seguir`);
-          else if (crecia) cerrar('incompleta', 'la página seguía cargando más títulos al bajar cuando dejé de bajar: puede faltar el final');
-          else cerrar('completa', '');
-          break;
-        }
-        siguiente = sigue;
+      const fin = await caminar({
+        c, r, siguiente, tope, sinNuevos: SIN_NUEVOS_PARA_CORTAR,
+        numero: () => g.paginas + 1,
+        familia: () => ({ ids: g.listaIds || [], conTapas: g.conTapas ?? null }),
+        leyendo: () => avisar({ detalle: `leyendo la página ${g.paginas + 1} del listado…` }),
+        sumar: (rr) => {
+          g.paginas++;
+          const { nuevos, creados } = sumar(g, rr, porClave);
+          // (a la ventana le van solo los títulos que sumó esta página: la galería entera puede tener miles)
+          avisar({ inicio: g.inicio, nuevos: publicos(creados) });
+          return { nuevos, vacia: false };
+        },
         // Un recorrido largo se va guardando, con la página por la que va: si el programa se cierra en el
         // medio, queda lo juntado y se puede seguir desde ahí
-        g.siguiente = sigue;
-        if (deEstaCorrida % GUARDAR_CADA === 0) escribir();
-      }
+        guardar: (sigue, n) => { g.siguiente = sigue; if (n % GUARDAR_CADA === 0) escribir(); },
+      });
+      g.estado = fin.estado;
+      g.motivo = fin.motivo;
+      g.siguiente = fin.siguiente;
       // Solo un recorrido que llegó al final sabe qué ya no está: lo que no apareció queda marcado, no se borra
       if (g.estado === 'completa') for (const t of g.titulos) if (t.vista !== g.refresco && !t.desaparecida) t.desaparecida = g.refresco;
       g.fecha = new Date().toISOString();
@@ -364,6 +402,68 @@ function crearGalerias(d) {
       corrida = null;
       d.avisar({ sitio: c.sitio, recorriendo: false });
     }
+  }
+
+  // ── El catálogo de un sitio (0.12.5) ──
+  // Lo que Analizar muestra al pegar la dirección de un sitio: todas las series de su listado, leído entero antes
+  // de llamarlo catálogo. Es el mismo camino de la galería (caminar), en memoria: no se guarda en el disco ni se
+  // mezcla con la galería del sitio. Cada página da sus series con linksDeSerie de la extensión (la dirección, el
+  // título y la tapa de cada una); se sacan las repetidas por dirección.
+  // Corta: al llegar al total que dice la paginación, con una página vacía, con una que repite lo que ya se vio, con
+  // una que no abre (un 404) o pide esperar, al pararlo, o en el tope de TOPE_MAX páginas (y lo dice).
+  // pedido: { url (por dónde empezar), paginas (las ya leídas: la interfaz ya tiene la primera), total (lo que dice
+  // la paginación, si se sabe), vistas (las direcciones de las series que ya se tienen), id (lo que llevan los avisos) }
+  // Devuelve { estado, motivo, porque, paginas, total, siguiente, series (las nuevas, en el orden del sitio), cierra }.
+  let listado = null;             // el que está en curso: { cancelada, win }
+  async function listar({ url, paginas = 0, total = null, vistas = [], id = 0, tope = TOPE_MAX } = {}) {
+    if (listado) throw new Error('Ya se está leyendo un listado');
+    if (!/^https?:\/\//i.test(url || '')) throw new Error('La dirección tiene que empezar con http:// o https://');
+    tope = Math.min(Math.max(1, Math.floor(+tope) || TOPE_MAX), TOPE_MAX);
+    const c = listado = { cancelada: false, win: null, avance: () => {} };
+    const visto = new Set((Array.isArray(vistas) ? vistas : []).map(claveDe));
+    let hechas = Math.max(0, Math.floor(+paginas) || 0);
+    total = +total > 0 ? Math.floor(+total) : null;
+    const series = [];
+    const avisar = (extra = {}) => d.avisarListado({ id, paginas: hechas, total, ...extra });
+    c.avance = avisar;                                // (el freno del sitio: "sigo en N s")
+    try {
+      const fin = await caminar({
+        c, r: null, siguiente: url, tope, sinNuevos: 1, vacia: true,
+        numero: () => hechas + 1,
+        familia: () => ({ ids: [], conTapas: false }),
+        leyendo: () => avisar({ leyendo: hechas + 1 }),
+        sumar: (r) => {
+          const suyas = Array.isArray(r.series) ? r.series : [], nuevas = [];
+          for (const s of suyas) {
+            const k = claveDe(s && s.url);
+            if (!s || !s.url || visto.has(k)) continue;
+            visto.add(k);
+            nuevas.push({ url: String(s.url), titulo: String(s.titulo || ''), tapa: String(s.tapa || ''), pagina: r.url });
+          }
+          // (una página que repite lo de antes no cuenta como leída; una vacía, sí: es una página del listado)
+          if (!suyas.length || nuevas.length) hechas++;
+          const dice = r.catalogo && r.catalogo.paginacion && r.catalogo.paginacion.total;
+          if (dice > (total || 0)) total = dice;
+          series.push(...nuevas);
+          avisar({ nuevos: nuevas });
+          return { nuevos: nuevas.length, vacia: !suyas.length };
+        },
+        llego: () => !!total && hechas >= total,
+      });
+      const cierra = !total || hechas >= total;
+      // (con el total sin cumplir, lo que cortó deja el listado sin terminar, y se puede seguir desde ahí)
+      const estado = fin.estado === 'completa' && !cierra ? 'incompleta' : fin.estado;
+      return { estado, motivo: fin.motivo, porque: fin.porque, paginas: hechas, total, siguiente: fin.siguiente, series, cierra, tope };
+    } finally {
+      listado = null;
+      avisar({ terminado: true });
+    }
+  }
+  function pararListado() {
+    if (!listado) return false;
+    listado.cancelada = true;
+    if (listado.win && !listado.win.isDestroyed()) listado.win.destroy();
+    return true;
   }
 
   // Al cerrarse el programa: con un recorrido en curso, queda guardado lo juntado, como incompleta; y
@@ -472,7 +572,7 @@ function crearGalerias(d) {
     return publica(deSitio(url));
   }
 
-  return { leer, alSalir, alSuspender, de, marcas, recorrer, cancelar, marcar, buscarNuevo, encolarNuevo, olvidar,
+  return { leer, alSalir, alSuspender, de, marcas, recorrer, cancelar, marcar, buscarNuevo, encolarNuevo, olvidar, listar, pararListado,
     enCurso: () => (corrida ? corrida.sitio : ''),
     // Las galerías guardadas, sin sus títulos (para decir cuáles hay)
     lista: () => Object.values(galerias).map(g => ({ sitio: g.sitio, inicio: g.inicio, fecha: g.fecha, titulos: g.titulos.length, estado: g.estado })) };

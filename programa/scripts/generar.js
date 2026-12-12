@@ -56,7 +56,9 @@ const FUNCIONES_PAGINA = ['absUrl', 'srcsetBest', 'lazyUrl', 'imgUrl', 'probeSiz
   // con la sesión y el proxy de las páginas
   'leerContador', 'totalDelLector', 'totalDelCapitulo', 'botonSiguiente', 'imagenGrande', 'irAlPrincipio', 'caminarLector',
   'moldeDePaginas', 'urlDelMolde', 'numeroEnMolde', 'secuenciaDelMolde', 'verificarSecuencia', 'extenderSecuencia',
-  'listaDeLaPagina', 'listadoDeCarpeta', 'paginasAMano', 'completarPaginas', 'numeroDeImagen'];
+  'listaDeLaPagina', 'listadoDeCarpeta', 'paginasAMano', 'completarPaginas', 'numeroDeImagen',
+  // los listados (2.11.11, programa 0.12.5): los links de serie con su título y su tapa, y las señales de un catálogo
+  'linksDeSerie', 'detectarCatalogo'];
 
 const aviso = `// GENERADO por scripts/generar.js a partir de ${version}. No editar: los cambios van en la extensión\n// o en src/pagina/ (explorar.js y galeria.js).\n`;
 const pagina = `${aviso}(function () {

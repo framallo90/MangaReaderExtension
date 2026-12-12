@@ -7,6 +7,8 @@ const { iniciar } = require('./sitio');
 const { iniciarProxy } = require('./proxy');
 const { probarFreno } = require('./freno');
 const { probarGaleria } = require('./galeria');
+// (0.12.5) los sitios de prueba del catálogo: uno por caso, cada uno con su origen
+const { iniciarCatalogo, SERIES: SERIES_CAT, DEL_GENERO } = require('./catalogos');
 // (0.12.0) la lectura de los archivos por dentro, y una imagen de verdad para los archivos de prueba
 const { probarIntegridad, integridad, JPG: JPG_DE_PRUEBA } = require('./integridad');
 const { pdfPages, zipNames } = require('../../tests/navegador');
@@ -494,7 +496,7 @@ module.exports = async function probar(api) {
     await hasta(`document.querySelectorAll('#lista .fila').length === 15`, 'el catálogo completo');
     eq('pegar la portada de un sitio: entra sola a su catálogo completo', await titulos(), 'Alfa, Beta, Delta, Épsilon, Zeta, Eta, Theta, Iota, Kappa, Lambda, Mu, Nu, Xi, Ómicron, Pi');
     eq('  y lo dice', (await avisoEnPantalla()).split('.')[0] + ' · ' + await rutaEnPantalla(),
-      'Entré al catálogo que encontré en la portada ("Directorio") · Sitio de prueba – Catálogo › Sitio de prueba – Directorio');
+      'Entré al catálogo que encontré en la portada ("Directorio"): 15 series en 1 página · Sitio de prueba – Catálogo › Sitio de prueba – Directorio');
 
     await hasta(`document.querySelectorAll('#lista .fila .esta').length === 3`, 'las marcas de lo que ya tenés');
     eq('  en el catálogo quedan marcados los títulos de los que ya bajaste algo y los que están en tu colección', await en(`[...document.querySelectorAll('#lista .fila')].filter(f => f.querySelector('.esta')).map(f => f.querySelector('.txt').textContent + ' ' + f.querySelector('.esta').textContent).join(' | ')`),
@@ -504,15 +506,15 @@ module.exports = async function probar(api) {
     // Volver a la portada por la ruta: muestra lo que tiene, la pista del catálogo y deja traer más páginas
     await en(`document.querySelector('#ruta button').click()`);
     await hasta(`document.querySelectorAll('#lista .fila').length === 4 && !document.querySelector('#siguiente').hidden`, 'la portada');
-    eq('la portada: sus títulos y la pista del listado completo', await titulos() + ' · ' + await en(`[...document.querySelectorAll('#pistasLinks button')].map(e => e.textContent).join(', ')`),
-      'Alfa, Beta, Gama 3, Delta · Directorio ›');
+    eq('la portada: sus títulos y la pista del listado completo (desde la 0.12.5, en texto)', await titulos() + ' · ' + await en(`[...document.querySelectorAll('#pistasLinks a')].map(e => e.textContent).join(', ')`),
+      'Alfa, Beta, Gama 3, Delta · El listado completo ›');
     await en(`document.querySelector('#siguiente').click()`);
     await hasta(`document.querySelectorAll('#lista .fila').length === 7`, 'las páginas siguientes');
     eq('"Traer más páginas": suma las siguientes, sin repetir', await titulos() + ' · ' + await avisoEnPantalla() + ' · ' + await en(`document.querySelector('#siguiente').hidden`),
       'Alfa, Beta, Gama 3, Delta, Épsilon, Zeta, Eta · Sumé 3 renglones a esta lista, de 2 páginas. No hay más páginas. · true');
 
     // "Traer todas": se vuelve a la portada (pasando por el directorio) y se junta el listado entero de un toque
-    await en(`document.querySelector('#pistasLinks button').click()`);
+    await en(`document.querySelector('#pistasLinks a').click()`);
     await hasta(`document.querySelectorAll('#lista .fila').length === 15`, 'el directorio');
     await en(`document.querySelector('#ruta button').click()`);
     await hasta(`document.querySelectorAll('#lista .fila').length === 4 && !document.querySelector('#todasLasPaginas').hidden`, 'la portada otra vez');
@@ -578,7 +580,7 @@ module.exports = async function probar(api) {
     await en(`document.querySelector('#url').value = ${JSON.stringify(T + '/')}; document.querySelector('#analizar').click()`);
     await hasta(`document.querySelectorAll('#lista .fila').length === 12`, 'el listado completo del sitio de tapas');
     eq('pegar una portada llena de tapas: entra a su listado completo, sin ofrecerla como capítulo', await titulos() + ' · ' + await en(`document.querySelector('#capitulo').hidden`) + ' · ' + (await avisoEnPantalla()).split('.')[0],
-      'Uno, Dos, Tres, Cuatro, Cinco, Seis, Siete, Ocho, Nueve, Diez, Once, Doce · true · Entré al catálogo que encontré en la portada ("📚 Biblioteca")');
+      'Uno, Dos, Tres, Cuatro, Cinco, Seis, Siete, Ocho, Nueve, Diez, Once, Doce · true · Entré al catálogo que encontré en la portada ("📚 Biblioteca"): 12 series en 1 página');
 
     // Las tapas: la lista se muestra como un mosaico, con la miniatura de cada título
     const conMiniatura = `[...document.querySelectorAll('#lista .fila img.tapa')].filter(i => i.src.startsWith('data:image/')).length`;
@@ -592,8 +594,8 @@ module.exports = async function probar(api) {
       'Sitio de tapas — Leer online › Sitio de tapas — Biblioteca › Obra Uno — capítulos · false block 0 0 sin botón');
     await en(`document.querySelector('#ruta button').click()`);
     await hasta(`document.querySelectorAll('#lista .fila').length === 8`, 'la portada de tapas');
-    eq('  la portada muestra sus títulos y las pistas del listado completo', await titulos() + ' · ' + await en(`[...document.querySelectorAll('#pistasLinks button')].map(e => e.textContent).join(', ') + ' · ' + document.querySelector('#capitulo').hidden`),
-      'Uno, Dos, Tres, Cuatro, Cinco, Seis, Siete, Ocho · 📚 Biblioteca ›, Explorar todo › · true');
+    eq('  la portada muestra sus títulos y las pistas del listado completo (en texto)', await titulos() + ' · ' + await en(`[...document.querySelectorAll('#pistasLinks a')].map(e => e.textContent).join(', ') + ' · ' + document.querySelector('#capitulo').hidden`),
+      'Uno, Dos, Tres, Cuatro, Cinco, Seis, Siete, Ocho · El listado completo ›, Explorar todo › · true');
     eq('  una lista de títulos es para entrar: sin casillas ni "Todos", y los géneros van en su pestaña',
       await en(`document.querySelectorAll('#lista .fila input').length + ' ' + document.querySelector('#todos').hidden + ' · ' + [...document.querySelectorAll('#tabs button')].map(b => b.textContent).join(' | ')`),
       '0 true · Títulos y links (8) · /obra/ | Títulos y links (3) · / | Géneros y filtros (10) · /genero');
@@ -1814,8 +1816,8 @@ module.exports = async function probar(api) {
     eq('un listado con "Cargar más": toca el botón hasta que no quedan (no se queda en los 4 primeros)', galEn(await api.galerias.recorrer({ url: g4.url + '/mas/' })),
       'completa · 1 pág. · 12: Ancla, Brújula, Canoa, Dique, Estela, Fragata, Goleta, Hélice, Islote, Jarcia, Kayak, Lancha');
     const g5 = await sitioG();
-    eq('una barra de solo números, sin nada que marque la siguiente: la exploración no la sigue, y la galería no dice que terminó', galEn(await api.galerias.recorrer({ url: g5.url + '/solo/' })) + ` · pidió: ${g5.pedidos.listados.join(', ')}`,
-      'incompleta (el listado sigue en páginas numeradas (por lo menos hasta la 3), pero no tiene un enlace a la página siguiente que la exploración sepa seguir) · 1 pág. · 3: Uva, Vino, Yerba · pidió: solo 1');
+    eq('una barra de solo números, sin nada que marque la siguiente: desde la 0.12.5 la galería la sigue (el número que sigue, de la extensión 2.11.11)', galEn(await api.galerias.recorrer({ url: g5.url + '/solo/' })) + ` · pidió: ${g5.pedidos.listados.join(', ')}`,
+      'completa · 3 pág. · 8: Uva, Vino, Yerba, Zapallo, Acelga, Batata, Cebolla, Durazno · pidió: solo 1, solo 2, solo 3');
     // (Alfa y Beta, que la comprobación de más abajo espera bajados, los bajó la suite mucho antes. Si
     // esta sección corre sola —node tests/seccion.js— nadie los bajó: los baja ella, y al final los saca.
     // Hasta la 0.11.1 esa comprobación fallaba con la sección sola: 41 de 42)
@@ -1995,6 +1997,143 @@ module.exports = async function probar(api) {
     // (estas series no quedan para las pruebas que siguen, que cuentan lo que hay en el registro)
     for (const s of ['abeja', 'barco', 'nogal', ...(faltabaBajar ? ['alfa', 'beta'] : [])]) api.quitarDelRegistro(s);
     for (const d of ['Abeja', 'Barco', 'Nogal', ...(faltabaBajar ? ['Alfa', 'Beta'] : [])]) fs.rmSync(path.join(tmp, d), { recursive: true, force: true });
+
+    // ── (0.12.5) El catálogo del sitio ──
+    // Pegar la dirección de un sitio muestra su catálogo solo, completo y real: la entrada sola elige entre los
+    // candidatos (gana el que trae series), recorre el listado entero (los números o "Siguiente", hasta el total de
+    // la paginación) y corta con una página vacía, una que repite o una que no abre. Un sitio por caso (tests/catalogos.js):
+    // lo que se sabe de un sitio (si la entrada ya falló) va por su origen.
+    console.log('\n── El catálogo del sitio (0.12.5)');
+    {
+      const sitiosCat = [], recientesAntes = api.config().recientes.slice();
+      const nuevoSitio = async (caso) => { const s = await iniciarCatalogo(caso); sitiosCat.push(s); return s; };
+      // (cada caso sigue aunque el anterior no llegue: contra una versión sin catálogo no llega nada, y el rojo tiene que verse entero)
+      const caso = async (etiqueta, fn) => { try { await fn(); } catch (e) { eq(etiqueta, 'no llegó: ' + String(e.message || e).replace(/http:\/\/127\.0\.0\.1:\d+/g, 'S').slice(0, 400), '(lo de arriba)'); } };
+      const pegarYAnalizar = (url) => en(`document.querySelector('#url').value = ${JSON.stringify(url)}; document.querySelector('#analizar').click()`);
+      // Quieto: el análisis terminó y no se está leyendo el resto del listado
+      const quieto = async (que, ms = 90000) => {
+        await hasta(`!document.querySelector('#analizar').disabled && !(document.querySelector('#catCarga') && !document.querySelector('#catCarga').hidden) && !(document.querySelector('#catGeneros') && [...document.querySelectorAll('#catGeneros button')].some(b => b.disabled))`, que, ms);
+        await dormir(500);
+      };
+      const filas = () => en(`document.querySelectorAll('#lista .fila').length`);
+      const visto = (sel) => en(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); return !e ? 'no está' : e.hidden ? 'oculto' : 'a la vista'; })()`);
+      const texto = (sel) => en(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); return !e ? 'no está' : e.textContent.replace(/\\s+/g, ' ').trim(); })()`);
+      const pista = () => en(`[...document.querySelectorAll('#pistasLinks a')].map(a => a.textContent).join(' · ') || '(sin link de texto)'`);
+      const primeraFrase = async () => (await avisoEnPantalla()).split('. ')[0];
+      const sinRepetir = () => en(`(() => { const t = [...document.querySelectorAll('#lista .fila .txt')].map(e => e.textContent); return t.length === new Set(t).size; })()`);
+      const nombres = (lista) => lista.map(s => s.nombre).join(', ');
+      if (api.olvidarSitios) api.olvidarSitios();         // (contra una versión sin catálogo no está)
+
+      await caso('(0.12.5) un índice de tres páginas', async () => {
+        const s = await nuevoSitio('tres');
+        await pegarYAnalizar(s.url + '/');
+        await quieto('el catálogo del índice de tres páginas');
+        eq('(0.12.5) un índice de tres páginas: pegar la portada termina con todas las series, sin cartel', `${await filas()} · ${(await titulos()) === nombres(SERIES_CAT.slice(0, 30))} · cartel: ${await visto('#catCarga')} · ${await rutaEnPantalla()}`,
+          '30 · true · cartel: oculto · Sitio de catálogo — Inicio › Todas las series — página 1');
+        eq('  la cuenta cierra con la paginación (cada página, una vez) y el botón del listado ya no está', `${await primeraFrase()} · ${s.cuantas('/series/')} ${s.cuantas('/series/?page=2')} ${s.cuantas('/series/?page=3')} · cuenta: ${await visto('#catFin')} · pistas: ${await visto('#pistas')}`,
+          'Entré al catálogo que encontré en la portada ("Todas las series"): 30 series en 3 páginas · 1 1 1 · cuenta: oculto · pistas: oculto');
+      });
+
+      await caso('(0.12.5) "Populares" y "Todas"', async () => {
+        const s = await nuevoSitio('elegir');
+        await pegarYAnalizar(s.url + '/');
+        await quieto('el catálogo de "Todas"');
+        eq('(0.12.5) un índice con "Populares" (5) y "Todas" (30): elige "Todas"', `${await filas()} · ${(await titulos()) === nombres(SERIES_CAT.slice(10, 40))} · ${await rutaEnPantalla()} · ${await texto('#catOtros')}`,
+          '30 · true · Sitio de catálogo — Inicio › Todas las series — página 1 · Otros listados del sitio: Populares ›');
+        eq('  probó los dos y leyó las tres páginas de "Todas"', `${s.cuantas('/mangas?orden=populares')} ${s.cuantas('/mangas?orden=todas')} ${s.cuantas('/mangas?orden=todas&page=2')} ${s.cuantas('/mangas?orden=todas&page=3')} · ${await primeraFrase()}`,
+          '1 1 1 1 · Entré al catálogo que encontré en la portada ("Todas las series"): 30 series en 3 páginas');
+      });
+
+      await caso('(0.12.5) la última página vacía', async () => {
+        const s = await nuevoSitio('vacia');
+        await pegarYAnalizar(s.url + '/');
+        await quieto('el catálogo que termina en una página vacía');
+        eq('(0.12.5) la última página vacía corta, sin repetir (la cuarta no se pide)', `${await filas()} · sin repetir: ${await sinRepetir()} · ${s.cuantas('/catalogo/?page=2')} ${s.cuantas('/catalogo/?page=3')} ${s.cuantas('/catalogo/?page=4')} · ${await primeraFrase()}`,
+          '20 · sin repetir: true · 1 1 0 · Entré al catálogo que encontré en la portada ("Catálogo"): 20 series en 3 páginas (la página 3 vino vacía, y ahí paré)');
+      });
+
+      await caso('(0.12.5) la página 2 repite la 1', async () => {
+        const s = await nuevoSitio('repite');
+        await pegarYAnalizar(s.url + '/');
+        await quieto('el catálogo que repite');
+        eq('(0.12.5) la página 2 repite la 1: corta en la 1, sin repetir y sin cartel', `${await filas()} · sin repetir: ${await sinRepetir()} · ${s.cuantas('/catalogo/?page=2')} ${s.cuantas('/catalogo/?page=3')} · cartel: ${await visto('#catCarga')} · ${await primeraFrase()}`,
+          '10 · sin repetir: true · 1 0 · cartel: oculto · Entré al catálogo que encontré en la portada ("Catálogo"): 10 series en 1 página (la página 2 repetía lo de antes, y ahí paré)');
+      });
+
+      await caso('(0.12.5) un listado cortado a la mitad', async () => {
+        const s = await nuevoSitio('cortado');
+        await pegarYAnalizar(s.url + '/');
+        await quieto('el catálogo cortado');
+        eq('(0.12.5) un listado cortado a la mitad dice lo que falta, y se puede seguir', `${await filas()} · ${await texto('#catFinTexto')} · seguir: ${await visto('#catSeguir')} · ${(await avisoEnPantalla()).replace(/http:\/\/127\.0\.0\.1:\d+/g, 'S').split(':')[0]}`,
+          '20 · se listaron 2 de 4 páginas · seguir: a la vista · Encontré el listado completo ("Biblioteca"), pero se listaron 2 de 4 páginas (la página 3 del listado no abrió (La página respondió HTTP 404))');
+        s.estado.roto = false;
+        await en(`document.querySelector('#catSeguir').click()`);
+        await hasta(`document.querySelector('#catCarga').hidden === false || document.querySelectorAll('#lista .fila').length === 40`, 'que siga', 10000);
+        await quieto('el resto del listado');
+        eq('  "Seguir" lee desde la que faltó y la cuenta cierra', `${await filas()} · cuenta: ${await visto('#catFin')} · ${s.cuantas('/biblioteca/?page=3')} ${s.cuantas('/biblioteca/?page=4')} ${s.cuantas('/biblioteca/?page=2')} · ${await primeraFrase()}`,
+          '40 · cuenta: oculto · 2 1 1 · Entré al catálogo que encontré en la portada ("Biblioteca"): 40 series en 4 páginas');
+      });
+
+      await caso('(0.12.5) un capítulo', async () => {
+        const s = await nuevoSitio('capitulo');
+        await pegarYAnalizar(s.url + '/serie/alba/capitulo-3/');
+        await quieto('el capítulo');
+        eq('(0.12.5) un capítulo con número no salta, aunque su menú traiga el listado (que queda como texto)', `capítulo: ${await visto('#capitulo')} · ${await rutaEnPantalla()} · pidió el listado: ${s.cuantas('/series/')} · ${await pista()}`,
+          'capítulo: a la vista · Alba Capítulo 3 · pidió el listado: 0 · El listado completo ›');
+      });
+
+      await caso('(0.12.5) un sitio que ya falló', async () => {
+        const s = await nuevoSitio('fallo');
+        await pegarYAnalizar(s.url + '/');
+        await quieto('la portada de un sitio cuyo listado no trae series');
+        eq('(0.12.5) el listado no trae series: vuelve a la página que se pegó, con el aviso y el link de texto', `${await rutaEnPantalla()} · ${await primeraFrase()} · ${await pista()}`,
+          'Sitio de catálogo — Inicio · Probé «Directorio» y no traía series: te dejo la página que pegaste · El listado completo ›');
+        await pegarYAnalizar(s.url + '/');
+        await quieto('la misma portada, otra vez');
+        const guardado = (api.config().sitios || {})[s.url] || {};
+        eq('  el sitio ya falló: la segunda vez no vuelve a probar (lo guardó con el sitio) y queda el link de texto', `pidió el directorio: ${s.cuantas('/directorio/')} · ${await rutaEnPantalla()} · ${await pista()} · guardado: ${guardado.sinCatalogo ? guardado.sinCatalogo.probados.map(p => `${p.texto} (${p.series})`).join(', ') : 'nada'}`,
+          'pidió el directorio: 1 · Sitio de catálogo — Inicio · El listado completo › · guardado: Directorio (0)');
+      });
+
+      await caso('(0.12.5) pegar', async () => {
+        const s = await nuevoSitio('tres');
+        await en(`(() => { const u = document.querySelector('#url'); u.value = ${JSON.stringify(s.url + '/series/')}; u.dispatchEvent(new Event('paste', { bubbles: true })); })()`);
+        await hasta(`document.querySelector('#analizar').disabled || document.querySelectorAll('#lista .fila').length === 30`, 'que analice lo pegado sin tocar Analizar', 5000);
+        await quieto('el catálogo pegado');
+        eq('(0.12.5) pegar una dirección la analiza sin tocar Analizar (y un listado se muestra como el catálogo, entero)', `${await filas()} · ${s.cuantas('/series/')} · ${await rutaEnPantalla()} · ${await primeraFrase()}`,
+          '30 · 1 · Todas las series — página 1 · El catálogo del sitio: 30 series en 3 páginas');
+        // Al abrir la ventana: la dirección del portapapeles, si es de un sitio conocido (este quedó entre las recientes)
+        api.simularPortapapeles('http://127.0.0.1:9/serie/x/');
+        const desconocido = api.direccionDelPortapapeles();
+        api.simularPortapapeles(s.url + '/series/?page=2');
+        await en(`document.querySelector('#url').value = ''; mirarPortapapeles()`);
+        await hasta(`document.querySelector('#url').value !== ''`, 'la dirección del portapapeles', 10000);
+        await quieto('el catálogo del portapapeles');
+        eq('  al abrir, una dirección del portapapeles de un sitio conocido se analiza sola (la página 2: se lee desde la primera); la de uno desconocido, no', `desconocido: "${desconocido}" · ${(await en(`document.querySelector('#url').value`)).replace(s.url, 'S')} · ${await filas()} · en el orden del sitio: ${(await titulos()) === nombres(SERIES_CAT.slice(0, 30))}`,
+          'desconocido: "" · S/series/?page=2 · 30 · en el orden del sitio: true');
+        api.simularPortapapeles('');
+      });
+
+      await caso('(0.12.5) un género', async () => {
+        const s = await nuevoSitio('genero');
+        await pegarYAnalizar(s.url + '/');
+        await quieto('el catálogo con géneros');
+        const rutaAntes = await rutaEnPantalla(), antes = await filas();
+        const toque = await en(`(() => { const b = [...document.querySelectorAll('#catGeneros button')].find(x => x.textContent === 'Acción'); if (!b) return 'no hay un género para elegir: ' + [...document.querySelectorAll('#tabs button')].map(x => x.textContent).join(' | '); b.click(); return 'tocado'; })()`);
+        if (toque === 'tocado') { await hasta(`document.querySelectorAll('#lista .fila').length === ${DEL_GENERO.accion.length}`, 'el catálogo filtrado'); await quieto('el género'); }
+        eq('(0.12.5) un género filtra el catálogo, sin volver a la pantalla anterior', `${toque} · antes ${antes} · ${await titulos()} · misma ruta: ${(await rutaEnPantalla()) === rutaAntes} · catálogo: ${await visto('#catalogo')} · ${await en(`[...document.querySelectorAll('#catGeneros button.on')].map(b => b.textContent).join('')`)}`,
+          `tocado · antes 20 · ${nombres(DEL_GENERO.accion.map(i => SERIES_CAT[i]))} · misma ruta: true · catálogo: a la vista · Acción`);
+        await en(`[...document.querySelectorAll('#catGeneros button')].find(x => x.textContent === 'Todas').click()`);
+        await hasta(`document.querySelectorAll('#lista .fila').length === 20`, 'el catálogo entero otra vez');
+        eq('  "Todas" vuelve a las 20, sin leer nada de nuevo', `${await filas()} · ${s.cuantas('/genero/accion/')} ${s.cuantas('/series/')} ${s.cuantas('/series/?page=2')}`, '20 · 1 1 1');
+      });
+
+      for (const s of sitiosCat) await s.cerrar();
+      // (como estaba: las recientes que cuentan las pruebas de más abajo, y nada sabido de los sitios)
+      api.guardarConfig({ recientes: recientesAntes });
+      await en(`mostrarRecientes(${JSON.stringify(recientesAntes)})`);
+      if (api.olvidarSitios) api.olvidarSitios();         // (contra una versión sin catálogo no está)
+    }
 
     // Favoritos: filtros por tipo y por idioma (los dos se detectan al pegar la lista, por sus títulos de grupo)
     await pegarEnFavoritos(`Zeta: ${S}/serie/zeta/\nManga en español:\nGama: ${S}/serie/gama/\nCómics en inglés:\nDelta: ${S}/serie/delta/`);

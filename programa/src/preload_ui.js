@@ -63,6 +63,15 @@ contextBridge.exposeInMainWorld('mr', {
     olvidar: (sitio) => pedir('galeria:olvidar', sitio),
     alAvanzar: (fn) => { ipcRenderer.on('galeria', (_e, evento) => fn(evento)); },
   },
+  // (0.12.5) El catálogo de un sitio: leer su listado entero, pararlo y el avance de cada página
+  catalogo: {
+    listar: (pedido) => pedir('catalogo:listar', pedido),                   // { url, paginas, total, vistas, id } → { estado, motivo, paginas, total, siguiente, series, cierra }
+    parar: () => pedir('catalogo:parar'),
+    alAvanzar: (fn) => { ipcRenderer.on('catalogo', (_e, evento) => fn(evento)); },
+  },
+  sitio: (url) => pedir('sitio:leer', url),                                 // lo que se sabe del sitio de esa dirección: { sinCatalogo } o null
+  sinCatalogo: (dato) => pedir('sitio:sin-catalogo', dato),                 // la entrada sola a su listado falló: { url, probados }
+  portapapeles: () => pedir('portapapeles'),                                // la dirección del portapapeles, si es de un sitio conocido ('' si no)
   // (0.10.4) Se abrió el programa otra vez con el proxy de prueba y esta ventana no lo usa: { proxy, actual }
   alPedirProxy: (fn) => { ipcRenderer.on('aviso-proxy', (_e, d) => fn(d)); },
   reabrirConProxy: () => pedir('reabrir-con-proxy'),
