@@ -4,8 +4,8 @@ Dos herramientas para guardar capítulos de manga y cómics como **PDF**, **CBZ*
 
 | | Qué es | Versión | Dónde está |
 |---|---|---|---|
-| 🧩 **La extensión** | Se usa desde Chrome, sobre la página que tenés abierta | 2.11.9 | `manga-reader-ext(ver 08-12-2026-4)/manga-reader-ext` |
-| 🖥 **El programa** | Aplicación de escritorio: pegás una dirección y explorás lo que hay | 0.12.3 | `programa/` |
+| 🧩 **La extensión** | Se usa desde Chrome, sobre la página que tenés abierta | 2.11.10 | `manga-reader-ext(ver 11-12-2026)/manga-reader-ext` |
+| 🖥 **El programa** | Aplicación de escritorio: pegás una dirección y explorás lo que hay | 0.12.4 | `programa/` |
 
 Funcionan por separado y comparten el mismo código para detectar páginas, armar nombres y generar los archivos. Son de uso personal, están en español y todo corre en tu máquina, sin servidor.
 
@@ -203,14 +203,14 @@ Aplicación de escritorio para Windows, hecha con Electron y JavaScript plano. H
 | 📑 **Listados largos** | Baja hasta el final para ver lo que la página carga de a poco. "Traer más páginas" suma las 10 siguientes y "Traer todas" sigue hasta el final |
 | 📚 **Volúmenes y sagas** | Si la página separa los capítulos en volúmenes o sagas, aparecen agrupados y se tilda el grupo entero |
 | 🧹 **Revisar páginas** | En un capítulo, muestra todas sus imágenes con lo que tomó por publicidad apagado y el motivo. Un toque pone o saca cada una |
-| 📖 **Lectores de una página por vez** | Igual que la extensión: si el lector dice "1 / 18" y muestra una sola, junta las demás (la lista de la página, recorrerlo, la secuencia verificada, el listado de una carpeta). "Revisar páginas" dice el hueco ("el lector dice 18 y encontré 12") y tiene "Cargar a mano": carpeta, total, desde y hasta |
+| 📖 **Lectores de una página por vez** | Igual que la extensión: si el lector dice "1 / 18" y muestra una sola, junta las demás (la lista de la página, recorrerlo, la secuencia verificada, el listado de una carpeta). "Revisar páginas" dice el hueco ("el lector dice 18 y encontré 12"), y si no pudo probar las que faltan porque el sitio pidió esperar, también lo dice. Tiene "Cargar a mano": carpeta, total, desde y hasta |
 | ✔ **Lo que ya tenés** | Marca en la lista los capítulos que ya están en la carpeta, dice cuáles faltan y los tilda. Los reconoce aunque estén con otro nombre. Lo que quedó con páginas de menos cuenta como que falta |
 | 🩺 **Revisar carpeta** | Lee por dentro los archivos de una serie (también los de tu colección) y lista los rotos, los cortos y los incompletos. "Bajar lo que falta" pide solo las páginas que les faltan y reemplaza el archivo, con el mismo nombre y en el mismo lugar, cuando el nuevo sale entero |
 | 🛟 **No perder trabajo** | Cuenta las páginas de cada capítulo antes de escribirlo y relee el archivo escrito. Lo que sale con páginas de menos lleva "(incompleto)" en el nombre y no pasa por bajado. Lo que ya llegó queda guardado: un corte de red, un reintento o una pausa no lo vuelven a pedir. Con poco espacio en el disco, la cola se pausa sola |
 | 🗂 **Registro e historial** | Anota todo lo que baja. Lo que ya bajaste queda marcado aunque muevas o borres los archivos, y en un catálogo se ve qué títulos ya tenés empezados |
 | 💽 **Tu colección** | Otras carpetas donde mirar lo que ya tenés, como la de Google Drive de tu máquina. Avisa si alguna no está a la vista, y deja atar a una serie una carpeta que se llama distinto |
 | 📌 **Siguiendo** | Las series que seguís: "Buscar lo nuevo" dice qué capítulos hay que no tenés y los baja de un toque |
-| 📦 **Cola de descargas** | Baja de a un capítulo y muestra en qué anda cada uno. Se cancela (el capítulo en curso se corta en el acto, sin dejar nada a medias), y se reintenta todo lo que falló sin volver a pedir lo que ya había llegado. Si el sitio pide esperar, frena igual que la extensión. Avisa al terminar con los botones de la ventana (Reintentar, Limpiar, Abrir carpeta) y muestra el avance en la barra de tareas |
+| 📦 **Cola de descargas** | Baja de a un capítulo y muestra en qué anda cada uno. Se cancela (el capítulo en curso se corta en el acto, sin dejar nada a medias), y se reintenta todo lo que falló sin volver a pedir lo que ya había llegado. Si el sitio pide esperar, frena igual que la extensión, también entre una prueba de páginas y la bajada; cuánto esperar cuando no dice cuánto se cambia en Ajustes. Avisa al terminar con los botones de la ventana (Reintentar, Limpiar, Abrir carpeta) y muestra el avance en la barra de tareas |
 | 📁 **Carpeta a elección** | Guarda donde quieras, y saltea lo que ya está mirando el disco: lee cada archivo por dentro, así que uno roto o cortado se vuelve a bajar |
 | 🗂 **Nombres y sagas** | `Serie/Saga/Serie 0012` por defecto. Se cambia con una plantilla (`{serie}/{volumen}/{serie} {numero} - {titulo}`) y se cargan sagas propias |
 | 🔗 **Pegar links** | Igual que en la extensión: una lista de links con el número de cada uno |
@@ -272,6 +272,25 @@ Lo que todavía le falta y cómo está armado: [programa/README.md](programa/REA
 # Actualizaciones
 
 Lo más nuevo arriba. El historial completo de la extensión está en la sección 15 de [DOCUMENTACION.md](DOCUMENTACION.md).
+
+### 11-12-2026 · Programa 0.12.4 y extensión 2.11.10: el freno en el armado y en la verificación del programa
+
+La carpeta de la extensión es `manga-reader-ext(ver 11-12-2026)`. El detalle está al final de la sección 16.19 de [DOCUMENTACION.md](DOCUMENTACION.md).
+
+- **La extensión (2.11.10):** guardar un capítulo enseguida después de una prueba de páginas cortada ahora espera lo que el sitio pidió, y lo que el sitio le pide al guardado vale para la prueba que siga. Hasta la 2.11.9 cada guardado arrancaba sin freno y lo que frenaba moría con él. La extensión tampoco cierra el documento donde se arma todo mientras dure ese freno.
+- **El programa prueba las páginas con el mismo código que la extensión:** cuando un lector dice "1 / 8" y muestra 2, el programa prueba si existen las que faltan. Antes lo hacía por su cuenta, sin reintentos ni esperas: ante un "esperá" (429) seguía pidiendo y daba las páginas por inexistentes. Ahora, como la extensión:
+  - corta al primer "esperá" vencido de un sitio, y las que no pidió vuelven marcadas;
+  - las de otro sitio siguen, y un "estoy ocupado" (503) no corta;
+  - el freno pasa de una prueba a la siguiente y del programa a la bajada, ida y vuelta.
+- **Lo dice:** "Revisar páginas" agrega "no pude probar las que faltan: el sitio pidió esperar (no quiere decir que no existan)". En la cola, ese capítulo es una espera: no se arma con las 2 que hay y el sitio queda frenado.
+- **En Ajustes**, cuánto esperar cuando el sitio dice "esperá" sin decir cuánto (de 0 a 600 segundos; 60 de fábrica) y "Volver al de siempre". Vale para la cola, la bajada y la prueba de páginas. Una imagen no espera más de 2 minutos de una vez.
+- **Probado sobre lo commiteado** (`6364c40`):
+  - las 677 comprobaciones de Node de la extensión (eran 674): el guardado que espera el freno, el freno del guardado que ve la prueba siguiente, y el documento que no se cierra;
+  - las 443 del programa (eran 432) y su sección "encontrar las páginas" sola (28): el corte, el otro sitio, el 503 que no corta, la marca, el freno entre dos pruebas, el freno que llega a la bajada y vuelve, el campo de Ajustes, el texto de "Revisar páginas" y la cola;
+  - contra `edca39a` (lo de antes) fallan las 3 nuevas de Node de la extensión, 1 de `tests/freno.js` y las 10 nuevas de la sección del programa, cada una por lo que le faltaba;
+  - en el navegador, las ocho tandas de a una: 323 de 323;
+  - el instalador, armado desde el commit, instalado en otra carpeta y probado ahí (el código nuevo leído del paquete instalado, con las pruebas de Node de la espera y del freno corridas sobre esos archivos; encontrar las páginas, no perder trabajo, cortar). El paquete es igual byte a byte al commit; al final se desinstaló y Windows quedó sin nada del programa.
+- **Sigue abierto:** un 429 de un sitio real sigue sin verse; el programa pide 3 páginas o más para armar un capítulo y la extensión, 1 si el lector dice su total.
 
 ### 08-12-2026 · Programa 0.12.3 y extensión 2.11.9: la verificación que corta y el freno que pasa
 
@@ -740,8 +759,8 @@ node tests/e2e_211.js       # solo lo que sumó la 2.11 (SOLO=cola,ritmo… para
 node tests/lote_largo.js    # un lote de decenas de capítulos seguidos
 ```
 
-- El programa tiene las suyas: `cd programa` y `npm run prueba` (432 comprobaciones, unos 17 minutos: no entra en los 10 minutos de un comando, va de fondo). `npm run avisos` aprieta de verdad los botones del aviso de fin de cola (muestra avisos en la pantalla). `node programa/tests/proxy.js --sitio <dirección> --codigo 503` es el proxy que provoca un 429 o un 503 de verdad delante de un sitio real; el programa lo usa con `MR_PROXY=<dirección del proxy> npm start` (detalle en la sección 11 de [DOCUMENTACION.md](DOCUMENTACION.md)).
-- `bash tests/correr.sh` son 602 comprobaciones en Node (y revisa la sintaxis de todas las herramientas de prueba); en el navegador, `SOLO=shadow node tests/e2e.js` (174) y `node tests/e2e_211.js` por tandas (`SOLO=iframes,cola,insignia`, `SOLO=ritmo,espera`, `SOLO=orden,adaptadores,carpeta,pegar,teclado,menores`, `SOLO=fondos`, `SOLO=imagenes` y `SOLO=desplegable`): cada comando tiene que entrar en 10 minutos, y van de a una (dos a la vez hacen fallar las de tiempo).
+- El programa tiene las suyas: `cd programa` y `npm run prueba` (443 comprobaciones, unos 17 minutos: no entra en los 10 minutos de un comando, va de fondo). `npm run avisos` aprieta de verdad los botones del aviso de fin de cola (muestra avisos en la pantalla). `node programa/tests/proxy.js --sitio <dirección> --codigo 503` es el proxy que provoca un 429 o un 503 de verdad delante de un sitio real; el programa lo usa con `MR_PROXY=<dirección del proxy> npm start` (detalle en la sección 11 de [DOCUMENTACION.md](DOCUMENTACION.md)).
+- `bash tests/correr.sh` son 677 comprobaciones en Node (y revisa los finales de línea y la sintaxis de todas las herramientas de prueba); en el navegador, `SOLO=shadow node tests/e2e.js` (174) y `node tests/e2e_211.js` por tandas (`SOLO=iframes,cola,insignia`, `SOLO=ritmo,espera`, `SOLO=orden,adaptadores,carpeta,pegar,teclado,menores`, `SOLO=fondos`, `SOLO=imagenes`, `SOLO=desplegable` y `SOLO=paginas`): cada comando tiene que entrar en 10 minutos, y van de a una (dos a la vez hacen fallar las de tiempo).
 - Las pruebas en navegador necesitan el Chromium de Playwright (`%LOCALAPPDATA%\ms-playwright\chromium-*`) o el de la variable `CHROMIUM`. El Chrome común ya no acepta cargar extensiones por línea de comandos.
 - `node tests/probar_sitio.js "<dirección>"` informa qué detecta la extensión en una página, sin dejar archivos: también si el lector está en un iframe y en qué marco se abre el diálogo. Con un rango (`1100 1119`) baja esos capítulos, y con `guardar` el capítulo abierto, a una carpeta temporal que se borra. `PAUSA=0 CONCURRENCIA=8` ponen el ritmo del lote y `ADAPTADOR='{"sitio":"…","contenedor":"…"}'` un adaptador.
 - `node tests/probar_version.js` hace de verdad el pedido a GitHub del aviso de versión nueva y dice qué contestó (con `--navegador`, además desde el popup). No es parte de ninguna suite: depende de la red.
