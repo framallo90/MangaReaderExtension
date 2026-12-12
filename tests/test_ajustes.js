@@ -192,6 +192,9 @@ const { eq, fin } = probador();
     // (para medir el freno); si no, las esperas no tardan nada. `detalle(r)` cambia lo que se informa.
     const capitulo = async (cuantas, sitio, cortar, { conReloj = false, detalle = null } = {}) => {
       if (typeof off.loadAll !== 'function') return '(el armador no lo informa)';
+      // (2.11.10) loadAll siembra el freno que pasa entre pedidos (frenoEntrePedidos): sin vaciarlo, el 429 de un
+      // capítulo anterior de s.com dejaría su minuto puesto (Date.now es el de verdad) y el siguiente lo esperaría
+      if (off.frenoEntrePedidos) off.frenoEntrePedidos.clear();
       let pedidos = 0;
       const porPagina = {}, horas = {};
       const avisar = console.warn;
