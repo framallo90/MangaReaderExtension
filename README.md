@@ -4,8 +4,8 @@ Dos herramientas para guardar capítulos de manga y cómics como **PDF**, **CBZ*
 
 | | Qué es | Versión | Dónde está |
 |---|---|---|---|
-| 🧩 **La extensión** | Se usa desde Chrome, sobre la página que tenés abierta | 2.11.10 | `manga-reader-ext(ver 11-12-2026)/manga-reader-ext` |
-| 🖥 **El programa** | Aplicación de escritorio: pegás una dirección y explorás lo que hay | 0.12.4 | `programa/` |
+| 🧩 **La extensión** | Se usa desde Chrome, sobre la página que tenés abierta | 2.11.11 | `manga-reader-ext(ver 11-12-2026-2)/manga-reader-ext` |
+| 🖥 **El programa** | Aplicación de escritorio: pegás una dirección y explorás lo que hay | 0.12.5 | `programa/` |
 
 Funcionan por separado y comparten el mismo código para detectar páginas, armar nombres y generar los archivos. Son de uso personal, están en español y todo corre en tu máquina, sin servidor.
 
@@ -195,7 +195,7 @@ Aplicación de escritorio para Windows, hecha con Electron y JavaScript plano. H
 | | |
 |---|---|
 | 🔎 **Explorar por niveles** | De una página saca sus listas de links: títulos, capítulos numerados y en orden, y páginas. Tocar un título lo abre y muestra sus capítulos; solo los capítulos se tildan para bajar. Los géneros y filtros van en una pestaña aparte |
-| 🗃 **Encontrar el catálogo** | Si pegás la portada de un sitio y tiene un link a su listado completo ("Directorio", "Biblioteca"), entra solo, y en cualquier página lo deja a la vista como botón. Una portada llena de tapas no la confunde con un capítulo |
+| 🗃 **El catálogo del sitio** | Pegás la dirección de un sitio y aparece su catálogo solo, completo y real, sin apretar nada. Prueba hasta tres links al listado ("Todas", "Catálogo", "Biblioteca"…) y se queda con el que trae series: "Todas" le gana a "Populares". Lee el listado entero, página por página, hasta el total que dice su paginación, con un cartel "cargando el resto · 3 de 47 páginas" y **Parar**; si se corta, dice "se listaron 30 de 47 páginas" y **Seguir** lee lo que falta. Cada serie es un link real, con su tapa y su título, en el orden del sitio (o de la A a la Z si el índice va por letra). Los géneros filtran el catálogo sin salir de él. Un capítulo no salta a ningún lado, y si en un sitio el listado no traía series, no lo vuelve a probar: queda el link "El listado completo ›". Una portada llena de tapas no la confunde con un capítulo |
 | 🖼 **Tapas** | Si la página muestra la tapa de cada título, la lista se ve como un mosaico de tapas. Un botón vuelve a la lista de renglones |
 | 🌐 **Ver todo el sitio** | La galería del sitio: todos los títulos de su listado, cada uno con su tapa, juntados recorriendo las páginas del listado (con tope, Cancelar y "Seguir desde donde quedó"). Con buscador y filtros: lo que ya tengo, lo que me falta, con y sin tapa, desaparecidas, tipo e idioma. Queda guardada por sitio (también si la máquina se suspende o Windows se apaga en el medio) y se refresca cuando lo pedís. Desde ahí se abren los títulos, se marcan series y se baja lo nuevo de todas juntas |
 | 🔎 **Buscar en el sitio** | Si la página tiene buscador, queda un cuadro en el programa: escribís un nombre y muestra lo que trae el buscador del propio sitio |
@@ -236,9 +236,9 @@ De las dos formas usa los mismos datos (favoritos, opciones y sagas).
 
 ## Cómo se usa
 
-1. Pegá una dirección arriba y tocá **Analizar**. Puede ser la portada de un sitio, un catálogo, una serie o un capítulo.
-2. Si es un catálogo, tocá un título (o su tapa): se abre su página y aparece la lista de **Capítulos**. La ruta de arriba sirve para volver, y el botón **📚 El catálogo del sitio** lleva al listado completo.
-3. Si el listado sigue en más páginas, tocá **Traer más páginas** o **Traer todas**. Para ir directo a una serie, escribí su nombre en **🔎 Buscar en este sitio…** (aparece cuando el sitio tiene buscador).
+1. Pegá una dirección arriba: se analiza sola (también se puede escribir y tocar **Analizar**). Puede ser la portada de un sitio, un catálogo, una serie o un capítulo. Si al abrir el programa tenés copiada una dirección de un sitio que ya usaste, la analiza solo.
+2. Si es la portada de un sitio, entra sola a su catálogo y lo lee entero (el cartel de arriba dice cuántas páginas lleva). Tocá un título (o su tapa): se abre su página y aparece la lista de **Capítulos**. La ruta de arriba sirve para volver al catálogo tal como quedó, y los chips de géneros lo filtran.
+3. Si un listado que no es el catálogo sigue en más páginas, tocá **Traer más páginas** o **Traer todas**. Para ir directo a una serie, escribí su nombre en **🔎 Buscar en este sitio…** (aparece cuando el sitio tiene buscador).
 4. Tildá los capítulos que querés, elegí formatos y carpeta a la derecha, y tocá **Descargar**.
 
 Al entrar a un título, su nombre queda puesto como **Serie** y la lista marca con **✔ ya está** los capítulos que ya tenés en la carpeta. **Marcar los que faltan** tilda el resto.
@@ -272,6 +272,26 @@ Lo que todavía le falta y cómo está armado: [programa/README.md](programa/REA
 # Actualizaciones
 
 Lo más nuevo arriba. El historial completo de la extensión está en la sección 15 de [DOCUMENTACION.md](DOCUMENTACION.md).
+
+### 11-12-2026 · Programa 0.12.5 y extensión 2.11.11: el catálogo del sitio, solo, completo y real
+
+La carpeta de la extensión es `manga-reader-ext(ver 11-12-2026-2)`. El detalle está al final de la sección 16.19 de [DOCUMENTACION.md](DOCUMENTACION.md).
+
+- **Pegar la dirección de un sitio muestra su catálogo, sin apretar nada.** Pegar ya analiza (sin tocar Analizar), y al abrir el programa se usa la dirección copiada si es de un sitio que ya usaste.
+- **Elige el listado, no toma el primero:** desde la portada (o una página que no es un capítulo, ni una serie, ni ya un listado) prueba hasta tres links al listado completo y se queda con el que trae series. "Todas" le gana a "Populares", que queda arriba como "Otros listados del sitio: Populares ›".
+- **Lo lee entero antes de llamarlo catálogo:** la primera página se ve enseguida, con "cargando el resto · 3 de 47 páginas" y **Parar**. Sigue los números de página o "Siguiente" hasta el total de la paginación, sin repetir series. Para si una página viene vacía, repite lo de antes o no abre (y al tope de 5.000 páginas, avisando). Si no llegó al total: "se listaron 30 de 47 páginas" y **Seguir**.
+- **Entradas reales y en orden:** cada serie es un link a su página, con tapa y título. El orden es el del sitio, o de la A a la Z si el índice va por letra.
+- **Los géneros filtran** el catálogo sin salir de él.
+- **Sin botones que apretar:** en el catálogo no queda el botón del listado; fuera de él, el link de texto "El listado completo ›".
+- **Frenos:** un capítulo con número nunca salta. Si el listado no traía series, vuelve a la página pegada y lo dice, y no lo vuelve a probar en ese sitio.
+- **La galería ("Ver todo el sitio") ahora sigue una barra de páginas de solo números.**
+- **La extensión (2.11.11)** suma las dos funciones que reconocen un listado (sus links de serie y su paginación). Las usa el programa; la extensión no cambia lo que hace.
+- **Probado sobre lo commiteado** (`21ce129`):
+  - 466 comprobaciones del programa (eran 443): la sección nueva del catálogo (15: el índice de tres páginas, "Populares" contra "Todas", la última página vacía, la página que repite, el listado cortado y "Seguir", el capítulo que no salta, el sitio que ya falló, pegar y el portapapeles, el género que filtra) y 8 de Node del recorrido del listado;
+  - contra `b4f80f7` (lo de antes) no pasa ninguna de las 23 nuevas: 19 fallan, cada una por lo que le faltaba, y 4 no llegan a correr porque el paso anterior toca algo que no existía;
+  - las 677 de Node de la extensión y, en el navegador, las ocho tandas de a una: 323 de 323 (`e2e.js` 174 · `iframes,cola,insignia` 28 · `ritmo,espera` 21 · `orden…menores` 52 · `fondos` 15 · `imagenes` 12 · `desplegable` 3 · `paginas` 18);
+  - el instalador, armado desde el commit, instalado en otra carpeta y probado ahí (el catálogo, la galería, las listas de capítulos y encontrar las páginas). El paquete es igual byte a byte al commit; al final se desinstaló y Windows quedó sin nada del programa.
+- **Sigue abierto:** un listado con tapas del tamaño de una página sigue pasando por capítulo; el orden A-Z, Parar y el tope de 5.000 no se prueban desde la interfaz; un sitio que ya falló no tiene botón para olvidarlo; nada se probó contra un sitio real.
 
 ### 11-12-2026 · Programa 0.12.4 y extensión 2.11.10: el freno en el armado y en la verificación del programa
 
